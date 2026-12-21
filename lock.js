@@ -30,6 +30,11 @@
     if (raw === null || raw === undefined) return null;
     try { return stable(JSON.parse(raw)); } catch (e) { return "RAW:" + raw; }
   }
+  // Each value is stored in Firebase as the exact localStorage string (JSON-encoded),
+  // so empty arrays/objects ("[]", "{}") that RTDB would otherwise drop survive a round trip.
+  function remoteRaw(v) {
+    return typeof v === "string" ? v : JSON.stringify(v);
+  }
 
   window.MSP_CONFIG = {
     FB_URL: FB_URL,
@@ -44,7 +49,8 @@
     startedOffline: false,
     stable: stable,
     canonValue: canonValue,
-    canonRaw: canonRaw
+    canonRaw: canonRaw,
+    remoteRaw: remoteRaw
   };
 
   // ---------- elements ----------
@@ -171,8 +177,9 @@
         if (k.indexOf("msp_") !== 0) return;
         var v = data[k];
         if (v === null || v === undefined) return;
-        localStorage.setItem(k, JSON.stringify(v));
-        snap[k] = canonValue(v);
+        var r = remoteRaw(v);
+        localStorage.setItem(k, r);
+        snap[k] = canonRaw(r);
       });
       try {
         localStorage.setItem(HYDRATED_KEY, "1");

@@ -14,6 +14,7 @@
   var SNAPSHOT_KEY = cfg.SNAPSHOT_KEY;
   var canValue = cfg.canonValue;
   var canRaw = cfg.canonRaw;
+  var remoteRaw = cfg.remoteRaw || function (v) { return typeof v === "string" ? v : JSON.stringify(v); };
 
   // Capture the native methods before we wrap them.
   var origGet = Storage.prototype.getItem;
@@ -135,9 +136,7 @@
     if (isDelete) {
       dataOpts = { method: "DELETE" };
     } else {
-      var body;
-      try { JSON.parse(raw); body = raw; } catch (e) { body = JSON.stringify(raw); }
-      dataOpts = { method: "PUT", headers: { "Content-Type": "application/json" }, body: body };
+      dataOpts = { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(raw) };
     }
     inFlight++;
     pushedThisSession = true;
@@ -214,10 +213,10 @@
       delete snapshot[key];
       return false;
     }
-    var rc = canValue(value);
+    var rc = canRaw(remoteRaw(value));
     if (canRaw(raw) !== rc) {
       applyingRemote = true;
-      try { origSet.call(localStorage, key, JSON.stringify(value)); } finally { applyingRemote = false; }
+      try { origSet.call(localStorage, key, remoteRaw(value)); } finally { applyingRemote = false; }
       snapshot[key] = rc;
       return true;
     }
