@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide class="msp-locked">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>My Study Planner</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="lock.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Compact Top Header -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand-box">
+          <div class="ribbon-badge" aria-hidden="true">🎀</div>
+          <div>
+            <h1 class="brand-title">My Study Planner</h1>
+            <div class="brand-date" id="headerDateText"></div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="chip-btn" id="headerTermBtn"></button>
+          <button type="button" class="chip-btn" id="headerModeBtn"></button>
+          <span class="sync-dot" id="syncDot" role="img" aria-label="동기화 상태" title="동기화 상태"></span>
+          <button type="button" class="icon-gear-btn" id="headerSettingsBtn" aria-label="설정" title="설정">⚙</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-wrap">
+      <!-- ① 오늘 -->
+      <section id="tab-today" class="tab-panel active">
+        <div class="today-grid">
+          <div class="col-stack">
+            <!-- 1. 오늘의 짧은 응원 문구 -->
+            <div class="quote-line">
+              <span class="quote-heart">♡</span>
+              <span id="dailyQuoteText"></span>
+            </div>
+
+            <!-- 2. 엄마의 한마디 (메시지가 있을 때만 표시) -->
+            <div class="mom-letter" id="momLetterBanner" style="display:none;">
+              <div class="flex-between" style="margin-bottom:4px;">
+                <span class="mom-letter-title">♡ 엄마의 한마디</span>
+                <button type="button" class="mini-btn pink" id="momLetterReadBtn">읽었어요 ♡</button>
+              </div>
+              <div class="mom-letter-body" id="momLetterText"></div>
+            </div>
+
+            <!-- 3. 오늘의 학습 달성률 (오늘 필수 공부만 계산) -->
+            <div class="card">
+              <div class="flex-between" style="margin-bottom:6px;">
+                <span class="card-title">오늘의 학습 달성률</span>
+                <div class="progress-inline">
+                  <strong class="progress-big" id="todayProgressPct">0%</strong>
+                  <span class="card-sub">(<span id="todayDoneCount">0</span>/<span id="todayTotalCount">0</span>)</span>
+                </div>
+              </div>
+              <div class="progress-track"><div class="progress-fill" id="todayProgressFill"></div></div>
+
+              <!-- 하루 필수 공부 100% 완료 축하 -->
+              <div class="all-done-box" id="todayAllDoneBox" style="display:none;">
+                <div class="petal-layer" aria-hidden="true">
+                  <span class="petal p1">✿</span>
+                  <span class="petal p2">♡</span>
+                  <span class="petal p3">❀</span>
+                  <span class="petal p4">♡</span>
+                </div>
+                <div class="all-done-title">♡ 오늘의 공부 완료 ♡</div>
+                <div class="all-done-msg" id="todayAllDoneMsg"></div>
+              </div>
+            </div>
+
+            <!-- 4. 오늘의 공부 체크리스트 (다이어리형 1~2줄) -->
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">오늘의 공부</span>
+                <button type="button" class="mini-btn pink" id="btnAddTodayTask">+ 추가</button>
+              </div>
+
+              <div id="wrapBucketToday">
+                <div class="section-label"><span>오늘 필수</span><span id="countBucketToday">0</span></div>
+                <div class="diary-list" id="listBucketToday"></div>
+              </div>
+
+              <div id="wrapBucketWeek" style="display:none;">
+                <div class="section-label"><span>이번 주 숙제 (달성률 별도)</span><span id="countBucketWeek">0</span></div>
+                <div class="diary-list" id="listBucketWeek"></div>
+              </div>
+
+              <div id="wrapBucketOptional" style="display:none;">
+                <div class="section-label"><span>선택 학습</span><span id="countBucketOptional">0</span></div>
+                <div class="diary-list" id="listBucketOptional"></div>
+              </div>
+
+              <div id="wrapBucketDone" style="display:none;">
+                <div class="section-label">
+                  <span>완료한 공부 (<span id="countBucketDone">0</span>)</span>
+                  <button type="button" class="mini-btn" id="btnToggleDoneList">접기</button>
+                </div>
+                <div class="diary-list" id="listBucketDone"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 오른쪽 사이드 (아이패드 가로 2열) -->
+          <div class="col-stack">
+            <!-- 5. 오늘의 학원 일정 (내용 없으면 숨김) -->
+            <div class="card" id="cardTodaySchedule" style="display:none;">
+              <div class="card-head">
+                <span class="card-title">오늘의 학원 일정</span>
+                <span class="card-sub" id="todayTermBadge"></span>
+              </div>
+              <div class="col-stack" style="gap:6px;" id="todayScheduleList"></div>
+            </div>
+
+            <!-- 6. 다가오는 숙제 마감 및 시험 (내용 없으면 숨김) -->
+            <div class="card" id="cardUpcomingDeadlines" style="display:none;">
+              <div class="card-head">
+                <span class="card-title">다가오는 마감 · 시험</span>
+              </div>
+              <div class="col-stack" style="gap:6px;" id="upcomingDeadlinesList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ② 플래너 -->
+      <section id="tab-planner" class="tab-panel">
+        <div class="pill-tabs" id="plannerSubTabs">
+          <button type="button" class="pill-tab active" data-pview="matrix">주간 계획표</button>
+          <button type="button" class="pill-tab" data-pview="month">월간 달력</button>
+          <button type="button" class="pill-tab" data-pview="homework">학원 숙제</button>
+          <button type="button" class="pill-tab" data-pview="timetable">시간표 · 기록</button>
+        </div>
+        <div id="plannerContent"></div>
+      </section>
+
+      <!-- ③ 교재 -->
+      <section id="tab-books" class="tab-panel">
+        <div class="pill-tabs" id="bookSubTabs">
+          <button type="button" class="pill-tab active" data-bookview="workbooks">문제집 진도</button>
+          <button type="button" class="pill-tab" data-bookview="reading">자유 독서</button>
+        </div>
+        <div id="booksContent"></div>
+      </section>
+
+      <!-- ④ 복습 -->
+      <section id="tab-review" class="tab-panel">
+        <!-- HTML 고정 링크: 미니앱에서 바로 열리는 EBS 중학 즐겨찾기 -->
+        <div class="card" style="margin-bottom:12px;">
+          <div class="card-head">
+            <span class="card-title">EBS 중학 즐겨찾기</span>
+            <a href="https://mid.ebs.co.kr" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">EBS 홈 ↗</a>
+          </div>
+          <div class="flex-wrap" style="gap:6px;">
+            <a href="https://mid.ebs.co.kr/course/view?courseId=100006142" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">국어1 ↗</a>
+            <a href="https://mid.ebs.co.kr/textbook/view?textbookId=TB1000012110" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">수학1 ↗</a>
+            <a href="https://mid.ebs.co.kr/course/view?courseId=100006176" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">과학1 ↗</a>
+            <a href="https://mid.ebs.co.kr/course/view?courseId=100006172" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">사회1 ↗</a>
+            <a href="https://mid.ebs.co.kr/course/view?clnk=main_best&amp;courseId=100006120&amp;left=series" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">영어1 ↗</a>
+            <a href="https://mid.ebs.co.kr/course/view?courseId=100007181" class="mini-btn ebs" target="_blank" rel="noopener noreferrer">역사1 ↗</a>
+          </div>
+        </div>
+        <div id="reviewContent"></div>
+      </section>
+
+      <!-- 설정 (우측 상단 톱니바퀴) -->
+      <section id="tab-settings" class="tab-panel">
+        <div id="settingsContent"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation: 4개 메뉴 -->
+    <nav class="bottom-nav" aria-label="하단 메뉴">
+      <div class="bottom-nav-inner">
+        <button type="button" class="nav-btn active" data-tab="today">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>오늘</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="planner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+          <span>플래너</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="books">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>
+          <span>교재</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="review">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>복습</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Toast -->
+  <div class="cheer-toast" id="cheerToast" role="status" aria-live="polite"></div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 class="modal-title" id="modalTitle"></h3>
+        <button type="button" class="icon-btn" id="modalCloseBtn" aria-label="닫기">✕</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- PIN 잠금 화면 -->
+  <div id="lockOverlay" class="lock-overlay" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <div class="lock-card" id="lockCard">
+      <div class="lock-ribbon" aria-hidden="true">🎀</div>
+      <h1 class="lock-title" id="lockTitle">My Study Planner</h1>
+      <p class="lock-sub" id="lockSub">비밀번호 4자리를 입력해 주세요</p>
+
+      <div class="lock-stage" id="lockStagePin">
+        <div class="lock-dots" id="lockDots" aria-label="입력한 비밀번호">
+          <span class="lock-dot"></span><span class="lock-dot"></span><span class="lock-dot"></span><span class="lock-dot"></span>
+        </div>
+        <div class="lock-pad" id="lockPad">
+          <button type="button" class="lock-key" data-key="1">1</button>
+          <button type="button" class="lock-key" data-key="2">2</button>
+          <button type="button" class="lock-key" data-key="3">3</button>
+          <button type="button" class="lock-key" data-key="4">4</button>
+          <button type="button" class="lock-key" data-key="5">5</button>
+          <button type="button" class="lock-key" data-key="6">6</button>
+          <button type="button" class="lock-key" data-key="7">7</button>
+          <button type="button" class="lock-key" data-key="8">8</button>
+          <button type="button" class="lock-key" data-key="9">9</button>
+          <span class="lock-key-spacer" aria-hidden="true"></span>
+          <button type="button" class="lock-key" data-key="0">0</button>
+          <button type="button" class="lock-key lock-key-fn" data-key="del" aria-label="지우기">⌫</button>
+        </div>
+        <div class="lock-msg" id="lockMsg" role="alert"></div>
+      </div>
+
+      <div class="lock-stage" id="lockStageLoad" hidden>
+        <div class="lock-spinner" id="lockSpinner" aria-hidden="true"></div>
+        <div class="lock-load-text" id="lockLoadText">플래너를 불러오는 중이에요…</div>
+        <button type="button" class="btn-primary lock-retry" id="lockRetryBtn" hidden>다시 시도</button>
+      </div>
+    </div>
+    <div class="lock-foot">우리 딸의 공부 다이어리 ♡</div>
+  </div>
+
+  <script src="lock.js"></script>
+</body>
+</html>

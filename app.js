@@ -1,0 +1,1730 @@
+// My Study Planner - Simplified Digital Study Diary
+
+(function () {
+  "use strict";
+
+  const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+  const REVIEW_STATUSES = ["이해 필요", "강의 시청 예정", "복습 중", "선생님께 질문하기", "이해 완료"];
+  const SUBJECTS = ["수학", "영어", "국어", "과학", "사회", "한국사", "독서논술", "운동", "자유 독서", "방문학습", "기타"];
+
+  const ALL_DONE_MESSAGES = [
+    "오늘도 정말 수고했어.\n이제 마음 편히 네 시간을 즐겨.",
+    "오늘 해야 할 공부를 모두 마쳤어요.\n남은 하루는 가볍게 쉬어도 좋아요.",
+    "스스로와의 약속을 끝까지 지켰네요.\n오늘도 참 잘했어요.",
+    "오늘의 필수 학습 100% 달성!\n편안한 저녁 시간 보내세요."
+  ];
+
+  // ---------- Helpers ----------
+  function esc(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function uid(prefix) {
+    return prefix + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+  }
+
+  function getKSTNow() {
+    const now = new Date();
+    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+    return new Date(utc + 9 * 3600000);
+  }
+
+  function toDateKey(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function parseDateKey(key) {
+    const [y, m, d] = key.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function addDays(key, delta) {
+    const d = parseDateKey(key);
+    d.setDate(d.getDate() + delta);
+    return toDateKey(d);
+  }
+
+  function getDayNum(key) { return parseDateKey(key).getDay(); }
+
+  function formatKoreanDate(key) {
+    const d = parseDateKey(key);
+    return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`;
+  }
+
+  function getWeekRange(key) {
+    const d = parseDateKey(key);
+    const day = d.getDay();
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const mon = new Date(d);
+    mon.setDate(d.getDate() + diffToMon);
+    const sun = new Date(mon);
+    sun.setDate(mon.getDate() + 6);
+    return { start: toDateKey(mon), end: toDateKey(sun) };
+  }
+
+  function getVisitCycle(key) {
+    const d = parseDateKey(key);
+    const day = d.getDay();
+    const diffToFri = day >= 5 ? -(day - 5) : -(day + 2);
+    const fri = new Date(d);
+    fri.setDate(d.getDate() + diffToFri);
+    const thu = new Date(fri);
+    thu.setDate(fri.getDate() + 6);
+    return { start: toDateKey(fri), due: toDateKey(thu) };
+  }
+
+  function lsGet(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch (e) { return fallback; }
+  }
+
+  function safeSave(key, val, silent) {
+    try {
+      const s = JSON.stringify(val);
+      localStorage.setItem(key, s);
+      if (localStorage.getItem(key) !== s) {
+        showToast("저장에 실패했습니다. 다시 시도해 주세요.");
+        return false;
+      }
+      if (!silent) showToast("저장되었습니다");
+      return true;
+    } catch (e) {
+      showToast("저장에 실패했습니다. 저장 공간을 확인해 주세요.");
+      return false;
+    }
+  }
+
+  function readImageResized(file, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 720;
+        let w = img.width, h = img.height;
+        if (w > max || h > max) {
+          if (w > h) { h = Math.round((h * max) / w); w = max; }
+          else { w = Math.round((w * max) / h); h = max; }
+        }
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        cb(c.toDataURL("image/jpeg", 0.76));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function getSubjectKey(subj) {
+    const s = subj || "";
+    if (s.includes("수학") || s.includes("연산")) return "math";
+    if (s.includes("영어")) return "eng";
+    if (s.includes("국어")) return "kor";
+    if (s.includes("과학")) return "sci";
+    if (s.includes("사회")) return "soc";
+    if (s.includes("한국사") || s.includes("역사")) return "his";
+    if (s.includes("논술")) return "essay";
+    if (s.includes("운동") || s.includes("줄넘기")) return "sport";
+    if (s.includes("독서")) return "read";
+    return "kor";
+  }
+
+  function dotCls(subj) { return "dot-" + getSubjectKey(subj); }
+
+  // ---------- Dynamic Academy Resolution ----------
+  function getActiveTermForDate(dateKey) {
+    const term = lsGet("msp_term", "semester");
+    const vac = lsGet("msp_vacation", { start: "", end: "" });
+    if (vac.start && vac.end && dateKey >= vac.start && dateKey <= vac.end) return "vacation";
+    return term;
+  }
+
+  function getAcademyByRole(role, termOverride) {
+    const term = termOverride || getActiveTermForDate(TODAY_KEY);
+    const prefix = term === "vacation" ? "vac_" : "acad_";
+    const all = lsGet("msp_academies", []);
+    let found = all.find((a) => a.id === prefix + role);
+    if (!found) found = all.find((a) => a.id === (term === "vacation" ? "acad_" : "vac_") + role);
+    return found || null;
+  }
+
+  function getAcademyName(role, fallback) {
+    const ac = getAcademyByRole(role);
+    return ac && ac.name ? ac.name : fallback;
+  }
+
+  function resolvePlanTitle(p) {
+    if (!p) return "";
+    if (p.linkedType === "math") return p.title.replace(/수학학원/g, getAcademyName("math", "수학학원"));
+    if (p.linkedType === "eng_online") return `${getAcademyName("eng", "영어학원")} 온라인 숙제`;
+    if (p.linkedType === "essay") return p.title.replace(/독서논술/g, getAcademyName("essay", "독서논술"));
+    if (p.linkedType === "visit") return `${getAcademyName("vkor", "방문학습").replace(/\s*\(.*\)/, "")} 주간 학습`;
+    return p.title;
+  }
+
+  // ---------- Workbook Auto-Sync ----------
+  function parseDailyPages(wb) {
+    const m = (wb.dailyAmount || "").match(/(\d+)\s*(?:~|-)?\s*(\d+)?/);
+    if (!m) return 0;
+    return m[2] ? Number(m[2]) : Number(m[1]);
+  }
+
+  function getWorkbookNextRange(wb) {
+    const step = parseDailyPages(wb);
+    if (!step) return wb.dailyAmount || "";
+    const cur = wb.currentPage || 0;
+    const start = Math.min(wb.totalPages, Math.max(wb.startPage || 1, cur + 1));
+    const end = Math.min(wb.totalPages, start + step - 1);
+    if (cur >= wb.totalPages) return "완독 완료";
+    return `${start}~${end}쪽`;
+  }
+
+  function syncWorkbookForTask(item, isNowDone) {
+    const wbs = lsGet("msp_workbooks", []);
+    let wb = null;
+    if (item.linkedType && item.linkedType.startsWith("wb_")) {
+      wb = wbs.find((w) => w.id === item.linkedType);
+    }
+    if (!wb) {
+      wb = wbs.find((w) => item.title && item.title.includes(w.title.split(" ")[0]));
+    }
+    if (!wb) return;
+    const step = parseDailyPages(wb);
+    if (!step) return;
+
+    if (isNowDone && !item.wbSynced) {
+      const base = Math.max((wb.startPage || 1) - 1, wb.currentPage || 0);
+      wb.currentPage = Math.min(wb.totalPages, base + step);
+      item.wbSynced = true;
+      item.wbSyncedPages = step;
+      safeSave("msp_workbooks", wbs, true);
+    } else if (!isNowDone && item.wbSynced) {
+      const rollback = item.wbSyncedPages || step;
+      wb.currentPage = Math.max(0, (wb.currentPage || 0) - rollback);
+      item.wbSynced = false;
+      safeSave("msp_workbooks", wbs, true);
+    }
+  }
+
+  function getDisplayedTaskTitle(item) {
+    if (item.linkedType === "wb_o2_sci") {
+      const wb = lsGet("msp_workbooks", []).find((w) => w.id === "wb_o2_sci");
+      if (wb && !item.done) return `오투 과학 ${getWorkbookNextRange(wb)}`;
+    }
+    if (item.linkedType === "wb_hankkeut_soc") {
+      const wb = lsGet("msp_workbooks", []).find((w) => w.id === "wb_hankkeut_soc");
+      if (wb && !item.done) return `한끝 사회 ${getWorkbookNextRange(wb)}`;
+    }
+    if (item.linkedType === "math") return item.title.replace(/수학학원/g, getAcademyName("math", "수학학원"));
+    if (item.linkedType === "eng_online") return `${getAcademyName("eng", "영어학원")} 온라인 숙제`;
+    if (item.linkedType === "essay") return item.title.replace(/독서논술/g, getAcademyName("essay", "독서논술"));
+    if (item.linkedType === "visit") return item.title.replace(/방문학습/g, getAcademyName("vkor", "방문학습").replace(/\s*\(.*\)/, ""));
+    return item.title;
+  }
+
+  // ---------- Seed Once ----------
+  function seedIfNeeded() {
+    if (localStorage.getItem("msp_init_v1")) return;
+    const todayKey = toDateKey(getKSTNow());
+    const week = getWeekRange(todayKey);
+    const visitCycle = getVisitCycle(todayKey);
+    safeSave("msp_mode", "student", true);
+    safeSave("msp_term", "semester", true);
+    safeSave("msp_vacation", { start: "", end: "" }, true);
+    safeSave("msp_academies", DEFAULT_ACADEMIES, true);
+    safeSave("msp_weekly_plan", DEFAULT_WEEKLY_PLAN, true);
+    safeSave("msp_math_hw", [], true);
+    safeSave("msp_eng_hw", { onlineWeekStart: week.start, onlineDue: week.end, online: [], paper: [], grammar: [], other: [] }, true);
+    safeSave("msp_visit_kor", { cycleStart: visitCycle.start, dueDate: visitCycle.due, total: 0, done: 0, todayDone: 0, todayDate: todayKey, unit: "장" }, true);
+    safeSave("msp_visit_math", { cycleStart: visitCycle.start, dueDate: visitCycle.due, total: 0, done: 0, todayDone: 0, todayDate: todayKey, unit: "장" }, true);
+    safeSave("msp_essay_notices", [], true);
+    safeSave("msp_workbooks", DEFAULT_WORKBOOKS, true);
+    safeSave("msp_reading", [], true);
+    safeSave("msp_reviews", [], true);
+    safeSave("msp_ebs_bookmarks", [], true);
+    safeSave("msp_events", [], true);
+    safeSave("msp_mom_letter", { text: "", date: "", read: false }, true);
+    safeSave("msp_mom_archive", [], true);
+    safeSave("msp_quote_state", { date: todayKey, index: 0 }, true);
+    localStorage.setItem("msp_init_v1", "1");
+  }
+
+  // ---------- State ----------
+  const TODAY_KEY = toDateKey(getKSTNow());
+  let state = {
+    activeTab: sessionStorage.getItem("msp_active_tab") || "today",
+    plannerView: sessionStorage.getItem("msp_planner_view") || "matrix",
+    hwView: sessionStorage.getItem("msp_hw_view") || "math",
+    bookView: sessionStorage.getItem("msp_book_view") || "workbooks",
+    settingsTerm: sessionStorage.getItem("msp_settings_term") || lsGet("msp_term", "semester"),
+    calYear: getKSTNow().getFullYear(),
+    calMonth: getKSTNow().getMonth(),
+    calSelectedDate: TODAY_KEY,
+    reviewFilterStatus: "전체",
+    doneCollapsed: false
+  };
+
+  // ---------- Toast & Modal ----------
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("cheerToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function openModal(title, html, onMount) {
+    document.getElementById("modalTitle").textContent = title;
+    const body = document.getElementById("modalBody");
+    body.innerHTML = html;
+    document.getElementById("modalBackdrop").classList.add("open");
+    if (onMount) onMount(body);
+  }
+
+  function closeModal() {
+    document.getElementById("modalBackdrop").classList.remove("open");
+    document.getElementById("modalBody").innerHTML = "";
+  }
+
+  function showConfirmModal(message, onConfirm) {
+    openModal("확인", `
+      <p style="margin:0 0 14px; font-size:14px;">${esc(message)}</p>
+      <div class="flex-between">
+        <button type="button" class="btn-secondary" style="flex:1;" id="confirmNoBtn">취소</button>
+        <button type="button" class="btn-primary" style="flex:1; background:#B85A5A;" id="confirmYesBtn">확인</button>
+      </div>
+    `, (body) => {
+      body.querySelector("#confirmNoBtn").onclick = closeModal;
+      body.querySelector("#confirmYesBtn").onclick = () => { closeModal(); onConfirm(); };
+    });
+  }
+
+  function getDailyQuote() {
+    const qs = lsGet("msp_quote_state", { date: TODAY_KEY, index: 0 });
+    if (qs.date !== TODAY_KEY) {
+      const nextIdx = (qs.index + 1) % MSP_QUOTES.length;
+      safeSave("msp_quote_state", { date: TODAY_KEY, index: nextIdx }, true);
+      return MSP_QUOTES[nextIdx];
+    }
+    return MSP_QUOTES[qs.index % MSP_QUOTES.length];
+  }
+
+  function getDailyAllDoneMessage() {
+    const d = parseDateKey(TODAY_KEY);
+    return ALL_DONE_MESSAGES[(d.getFullYear() * 366 + d.getMonth() * 31 + d.getDate()) % ALL_DONE_MESSAGES.length];
+  }
+
+  function showRandomCheerToast() {
+    showToast(MSP_QUOTES[Math.floor(Math.random() * MSP_QUOTES.length)]);
+  }
+
+  // ---------- Day Data ----------
+  function ensureDayData(dateKey) {
+    const existing = lsGet("msp_day_" + dateKey, null);
+    if (existing && Array.isArray(existing.items)) return existing;
+    const dayNum = getDayNum(dateKey);
+    const dayPlan = lsGet("msp_weekly_plan", []).filter((p) => p.day === dayNum);
+
+    const vKor = lsGet("msp_visit_kor", { total: 0, done: 0 });
+    const vMath = lsGet("msp_visit_math", { total: 0, done: 0 });
+    const visitHasRemaining = (vKor.total > 0 && vKor.done < vKor.total) || (vMath.total > 0 && vMath.done < vMath.total);
+
+    const items = [];
+    dayPlan.forEach((p, idx) => {
+      if (p.linkedType === "visit" && !visitHasRemaining) return;
+      items.push({
+        id: "plan_" + p.id,
+        title: resolvePlanTitle(p),
+        subject: p.subject,
+        bucket: p.bucket,
+        optional: !!p.optional,
+        done: false,
+        doneAt: "",
+        memo: p.memo || "",
+        linkedType: p.linkedType || "",
+        linkedPlanId: p.id,
+        order: idx
+      });
+    });
+    return { items };
+  }
+
+  function getTimeForDay(acad, dayNum) {
+    if (acad.dayTimes && acad.dayTimes[dayNum]) return acad.dayTimes[dayNum];
+    return { startTime: acad.startTime || "", endTime: acad.endTime || "", departTime: acad.departTime || "", returnTime: acad.returnTime || "" };
+  }
+
+  function getAcademiesForDate(dateKey) {
+    const activeTerm = getActiveTermForDate(dateKey);
+    const dayNum = getDayNum(dateKey);
+    const result = [];
+    lsGet("msp_academies", []).filter((a) => a.term === activeTerm).forEach((a) => {
+      const ex = (a.exceptions && a.exceptions[dateKey]) || null;
+      const dt = getTimeForDay(a, dayNum);
+      if (ex && ex.type === "cancel") result.push({ ...a, ...dt, status: "휴강" });
+      else if (ex && ex.type === "makeup") result.push({ ...a, ...dt, startTime: ex.startTime || dt.startTime, endTime: ex.endTime || dt.endTime, status: "보강" });
+      else if (a.days && a.days.includes(dayNum)) result.push({ ...a, ...dt, status: "정규" });
+    });
+    result.sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+    return result;
+  }
+
+  // ---------- Header ----------
+  function renderHeader() {
+    document.getElementById("headerDateText").textContent = formatKoreanDate(TODAY_KEY);
+    const term = lsGet("msp_term", "semester");
+    document.getElementById("headerTermBtn").textContent = term === "vacation" ? "방학" : "학기 중";
+    const tb = document.getElementById("todayTermBadge");
+    if (tb) tb.textContent = term === "vacation" ? "방학 시간표" : "학기 중";
+
+    const mode = lsGet("msp_mode", "student");
+    const modeBtn = document.getElementById("headerModeBtn");
+    modeBtn.textContent = mode === "guardian" ? "보호자" : "학생";
+    modeBtn.classList.toggle("guardian", mode === "guardian");
+    document.getElementById("headerSettingsBtn").classList.toggle("active", state.activeTab === "settings");
+  }
+
+  // ---------- ① 오늘의 공부 ----------
+  function renderToday() {
+    document.getElementById("dailyQuoteText").textContent = getDailyQuote();
+
+    const letter = lsGet("msp_mom_letter", { text: "", date: "", read: false });
+    const letterBox = document.getElementById("momLetterBanner");
+    if (letter && letter.text && letter.text.trim()) {
+      letterBox.style.display = "block";
+      document.getElementById("momLetterText").textContent = letter.text;
+      const readBtn = document.getElementById("momLetterReadBtn");
+      readBtn.textContent = letter.read ? "읽음 ✓" : "읽었어요 ♡";
+      readBtn.classList.toggle("pink", !letter.read);
+    } else {
+      letterBox.style.display = "none";
+    }
+
+    const dayData = ensureDayData(TODAY_KEY);
+    const items = dayData.items || [];
+
+    // 오늘의 필수 공부만 달성률에 포함 (주간 숙제·선택 학습 제외)
+    const todayRequired = items.filter((i) => i.bucket === "today" && !i.optional);
+    const doneToday = todayRequired.filter((i) => i.done).length;
+    const pct = todayRequired.length === 0 ? 0 : Math.round((doneToday / todayRequired.length) * 100);
+
+    document.getElementById("todayProgressPct").textContent = pct + "%";
+    document.getElementById("todayDoneCount").textContent = doneToday;
+    document.getElementById("todayTotalCount").textContent = todayRequired.length;
+    document.getElementById("todayProgressFill").style.width = pct + "%";
+
+    const allDoneBox = document.getElementById("todayAllDoneBox");
+    if (todayRequired.length > 0 && doneToday === todayRequired.length) {
+      allDoneBox.style.display = "block";
+      document.getElementById("todayAllDoneMsg").innerHTML = esc(getDailyAllDoneMessage()).replace(/\n/g, "<br>");
+    } else {
+      allDoneBox.style.display = "none";
+    }
+
+    const activeToday = items.filter((i) => !i.done && i.bucket === "today");
+    const activeWeek = items.filter((i) => !i.done && i.bucket === "week");
+    const activeOpt = items.filter((i) => !i.done && (i.bucket === "optional" || i.optional));
+    const doneItems = items.filter((i) => i.done);
+
+    document.getElementById("countBucketToday").textContent = activeToday.length + "개";
+    renderDiaryList("listBucketToday", activeToday, "오늘 필수 공부가 없어요.");
+
+    document.getElementById("wrapBucketWeek").style.display = activeWeek.length > 0 ? "block" : "none";
+    document.getElementById("countBucketWeek").textContent = activeWeek.length + "개";
+    if (activeWeek.length > 0) renderDiaryList("listBucketWeek", activeWeek, "");
+
+    document.getElementById("wrapBucketOptional").style.display = activeOpt.length > 0 ? "block" : "none";
+    document.getElementById("countBucketOptional").textContent = activeOpt.length + "개";
+    if (activeOpt.length > 0) renderDiaryList("listBucketOptional", activeOpt, "");
+
+    document.getElementById("wrapBucketDone").style.display = doneItems.length > 0 ? "block" : "none";
+    document.getElementById("countBucketDone").textContent = doneItems.length;
+    const doneEl = document.getElementById("listBucketDone");
+    document.getElementById("btnToggleDoneList").textContent = state.doneCollapsed ? "펼치기" : "접기";
+    doneEl.style.display = state.doneCollapsed ? "none" : "flex";
+    if (doneItems.length > 0 && !state.doneCollapsed) renderDiaryList("listBucketDone", doneItems, "");
+
+    renderTodaySchedule();
+    renderUpcomingDeadlines();
+  }
+
+  function renderDiaryList(containerId, list, emptyMsg) {
+    const el = document.getElementById(containerId);
+    if (list.length === 0) {
+      el.innerHTML = emptyMsg ? `<div class="empty-state">${esc(emptyMsg)}</div>` : "";
+      return;
+    }
+    const mode = lsGet("msp_mode", "student");
+    el.innerHTML = list.map((item) => `
+      <div class="diary-row ${item.done ? "done" : ""}" data-task-id="${esc(item.id)}" data-bucket="${esc(item.bucket)}">
+        ${!item.done && mode === "student" ? `<button type="button" class="drag-handle" aria-label="순서 변경"><svg width="12" height="16" viewBox="0 0 14 18" fill="currentColor"><circle cx="4" cy="3" r="1.4"/><circle cx="10" cy="3" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="15" r="1.4"/><circle cx="10" cy="15" r="1.4"/></svg></button>` : ""}
+        <button type="button" class="check-btn" data-action="toggle-task" data-id="${esc(item.id)}" aria-label="완료 체크">${item.done ? "✓" : ""}</button>
+        <span class="subj-dot ${dotCls(item.subject)}"></span>
+        <div class="diary-main" data-action="detail-task" data-id="${esc(item.id)}">
+          <div class="diary-title">${esc(getDisplayedTaskTitle(item))}</div>
+          ${item.memo ? `<div class="diary-sub">${esc(item.memo)}</div>` : ""}
+        </div>
+        <button type="button" class="more-btn" data-action="detail-task" data-id="${esc(item.id)}" aria-label="상세">⋯</button>
+      </div>
+    `).join("");
+
+    if (mode === "student") attachDragReorder(el);
+  }
+
+  function attachDragReorder(container) {
+    let draggingEl = null;
+    function moveItemToY(y) {
+      if (!draggingEl) return;
+      const items = Array.from(container.querySelectorAll(".diary-row:not(.dragging)"));
+      for (const t of items) {
+        const r = t.getBoundingClientRect();
+        if (y < r.top + r.height / 2) { container.insertBefore(draggingEl, t); return; }
+      }
+      container.appendChild(draggingEl);
+    }
+    function finishDrag() {
+      if (!draggingEl) return;
+      draggingEl.classList.remove("dragging");
+      const ids = Array.from(container.querySelectorAll(".diary-row")).map((el) => el.dataset.taskId);
+      const dayData = ensureDayData(TODAY_KEY);
+      const map = {};
+      dayData.items.forEach((it) => { map[it.id] = it; });
+      const bName = draggingEl.dataset.bucket;
+      const others = dayData.items.filter((it) => it.done || it.bucket !== bName);
+      dayData.items = [...ids.map((id) => map[id]).filter(Boolean), ...others];
+      safeSave("msp_day_" + TODAY_KEY, dayData, true);
+      draggingEl = null;
+    }
+    container.querySelectorAll(".drag-handle").forEach((h) => {
+      h.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        e.preventDefault();
+        draggingEl = h.closest(".diary-row");
+        if (draggingEl) draggingEl.classList.add("dragging");
+      }, { passive: false });
+      h.addEventListener("touchmove", (e) => {
+        if (!draggingEl || e.touches.length !== 1) return;
+        e.preventDefault();
+        moveItemToY(e.touches[0].clientY);
+      }, { passive: false });
+      h.addEventListener("touchend", finishDrag);
+      h.addEventListener("touchcancel", finishDrag);
+    });
+  }
+
+  function renderTodaySchedule() {
+    const card = document.getElementById("cardTodaySchedule");
+    const wrap = document.getElementById("todayScheduleList");
+    const acads = getAcademiesForDate(TODAY_KEY);
+    const dayNum = getDayNum(TODAY_KEY);
+    const events = lsGet("msp_events", []).filter((e) => e.date === TODAY_KEY);
+    let html = "";
+
+    if (dayNum === 2 || dayNum === 4) {
+      html += `<div class="simple-row"><span><span class="subj-dot dot-eng" style="display:inline-block;margin-right:6px;"></span><strong>${esc(getAcademyName("eng", "영어학원"))} 단어 시험</strong></span><span class="badge">시험</span></div>`;
+    }
+    acads.forEach((a) => {
+      html += `<div class="simple-row"><span><span class="subj-dot ${dotCls(a.name)}" style="display:inline-block;margin-right:6px;"></span><strong>${esc(a.name)}</strong> ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span><span class="card-sub">${esc(a.startTime || "")}~${esc(a.endTime || "")}</span></div>`;
+    });
+    events.forEach((ev) => {
+      html += `<div class="simple-row"><span><strong>${esc(ev.title)}</strong></span><span class="badge">${ev.type === "exam" ? "시험" : "일정"}</span></div>`;
+    });
+
+    card.style.display = html ? "block" : "none";
+    wrap.innerHTML = html;
+  }
+
+  function renderUpcomingDeadlines() {
+    const card = document.getElementById("cardUpcomingDeadlines");
+    const wrap = document.getElementById("upcomingDeadlinesList");
+    const list = [];
+    const mathName = getAcademyName("math", "수학학원");
+    const engName = getAcademyName("eng", "영어학원");
+
+    lsGet("msp_math_hw", []).filter((h) => h.status !== "완료").forEach((h) => {
+      list.push({ title: `[${mathName}] ${h.content}`, due: h.dueDate, subj: "수학" });
+    });
+    const eng = lsGet("msp_eng_hw", { paper: [], grammar: [], other: [] });
+    ["paper", "grammar", "other"].forEach((k) => {
+      (eng[k] || []).filter((h) => !h.done).forEach((h) => list.push({ title: `[${engName}] ${h.title}`, due: h.dueDate, subj: "영어" }));
+    });
+    lsGet("msp_events", []).filter((e) => e.date >= TODAY_KEY).forEach((e) => {
+      list.push({ title: e.title, due: e.date, subj: "기타" });
+    });
+
+    list.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+    const top = list.slice(0, 4);
+    card.style.display = top.length > 0 ? "block" : "none";
+    wrap.innerHTML = top.map((it) => `
+      <div class="simple-row">
+        <span style="min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          <span class="subj-dot ${dotCls(it.subj)}" style="display:inline-block;margin-right:6px;"></span>${esc(it.title)}
+        </span>
+        <span class="card-sub" style="flex-shrink:0;">${esc(it.due)}</span>
+      </div>
+    `).join("");
+  }
+
+  // ---------- Task Detail Modal (No main-screen button clutter) ----------
+  function handleTaskAction(action, id) {
+    const dayData = ensureDayData(TODAY_KEY);
+    const idx = dayData.items.findIndex((i) => i.id === id);
+    if (idx === -1) return;
+    const item = dayData.items[idx];
+
+    if (action === "toggle-task") {
+      if (lsGet("msp_mode", "student") === "guardian") {
+        showToast("보호자 모드에서는 확인만 가능해요.");
+        return;
+      }
+      item.done = !item.done;
+      item.doneAt = item.done ? new Date().toISOString() : "";
+      syncWorkbookForTask(item, item.done);
+      safeSave("msp_day_" + TODAY_KEY, dayData, true);
+      renderToday();
+      if (item.done) {
+        const req = dayData.items.filter((i) => i.bucket === "today" && !i.optional);
+        if (req.length > 0 && req.every((i) => i.done)) showToast("♡ 오늘의 공부 완료! 정말 수고했어요.");
+        else showRandomCheerToast();
+      }
+    } else if (action === "detail-task") {
+      openModal(getDisplayedTaskTitle(item), `
+        <div class="flex-wrap" style="margin-bottom:10px;">
+          <span class="badge">${esc(item.subject)}</span>
+          <span class="badge badge-gray">${item.bucket === "today" ? "오늘 필수" : item.bucket === "week" ? "이번 주 숙제" : "선택 학습"}</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">공부 내용</label>
+          <input type="text" class="form-control" id="dtTitle" value="${esc(item.title)}">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">과목</label>
+            <select class="form-control" id="dtSubj">${SUBJECTS.map((s) => `<option value="${s}" ${item.subject === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">구분</label>
+            <select class="form-control" id="dtBucket">
+              <option value="today" ${item.bucket === "today" ? "selected" : ""}>오늘 필수</option>
+              <option value="week" ${item.bucket === "week" ? "selected" : ""}>이번 주 숙제</option>
+              <option value="optional" ${item.bucket === "optional" ? "selected" : ""}>선택 학습</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">메모</label>
+          <input type="text" class="form-control" id="dtMemo" value="${esc(item.memo || "")}" placeholder="간단한 메모를 적어두세요">
+        </div>
+        <button type="button" class="btn-primary" style="width:100%; margin-bottom:10px;" id="dtSaveBtn">수정 · 메모 저장</button>
+        <div class="divider"></div>
+        <div class="flex-wrap" style="justify-content:space-between;">
+          <button type="button" class="mini-btn ebs" id="dtDiffBtn">이해가 어려워요</button>
+          <button type="button" class="mini-btn" id="dtMoveBtn">날짜 이동</button>
+          <button type="button" class="mini-btn danger" id="dtDelBtn">삭제</button>
+        </div>
+      `, (body) => {
+        body.querySelector("#dtSaveBtn").onclick = () => {
+          const t = body.querySelector("#dtTitle").value.trim();
+          if (!t) return;
+          item.title = t;
+          item.subject = body.querySelector("#dtSubj").value;
+          item.bucket = body.querySelector("#dtBucket").value;
+          item.optional = item.bucket === "optional";
+          item.memo = body.querySelector("#dtMemo").value.trim();
+          if (safeSave("msp_day_" + TODAY_KEY, dayData)) { closeModal(); renderToday(); }
+        };
+        body.querySelector("#dtDiffBtn").onclick = () => {
+          closeModal();
+          openDifficultModal({ subject: item.subject, content: getDisplayedTaskTitle(item) });
+        };
+        body.querySelector("#dtMoveBtn").onclick = () => {
+          openModal("원하는 날짜로 이동", `
+            <div class="form-group"><label class="form-label">이동할 날짜</label><input type="date" class="form-control" id="mvDate" value="${addDays(TODAY_KEY, 1)}"></div>
+            <button type="button" class="btn-primary" style="width:100%;" id="mvSave">이동하기</button>
+          `, (b2) => {
+            b2.querySelector("#mvSave").onclick = () => {
+              const td = b2.querySelector("#mvDate").value;
+              if (!td) return;
+              const target = ensureDayData(td);
+              if (!target.items.some((x) => x.title === item.title)) target.items.push({ ...item, id: uid("t"), done: false });
+              safeSave("msp_day_" + td, target, true);
+              dayData.items.splice(idx, 1);
+              if (safeSave("msp_day_" + TODAY_KEY, dayData)) { closeModal(); renderToday(); }
+            };
+          });
+        };
+        body.querySelector("#dtDelBtn").onclick = () => {
+          showConfirmModal("이 공부 항목을 삭제할까요?", () => {
+            dayData.items.splice(idx, 1);
+            safeSave("msp_day_" + TODAY_KEY, dayData);
+            renderToday();
+          });
+        };
+      });
+    }
+  }
+
+  function openAddTodayTaskModal() {
+    openModal("오늘의 공부 추가", `
+      <div class="form-group"><label class="form-label">공부 내용</label><input type="text" class="form-control" id="ntTitle" placeholder="예: 오투 과학 6쪽 풀기"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">과목</label><select class="form-control" id="ntSubj">${SUBJECTS.map((s) => `<option value="${s}">${s}</option>`).join("")}</select></div>
+        <div class="form-group"><label class="form-label">구분</label><select class="form-control" id="ntBucket"><option value="today">오늘 필수</option><option value="week">이번 주 숙제</option><option value="optional">선택 학습</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">메모 (선택)</label><input type="text" class="form-control" id="ntMemo"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="ntSave">추가하기</button>
+    `, (body) => {
+      body.querySelector("#ntSave").onclick = () => {
+        const title = body.querySelector("#ntTitle").value.trim();
+        if (!title) return showToast("공부 내용을 입력해 주세요.");
+        const dayData = ensureDayData(TODAY_KEY);
+        const bucket = body.querySelector("#ntBucket").value;
+        dayData.items.push({ id: uid("t"), title, subject: body.querySelector("#ntSubj").value, bucket, optional: bucket === "optional", done: false, doneAt: "", memo: body.querySelector("#ntMemo").value.trim() });
+        if (safeSave("msp_day_" + TODAY_KEY, dayData)) { closeModal(); renderToday(); }
+      };
+    });
+  }
+
+  // ---------- ② 플래너 (주간 계획표 매트릭스 · 월간 달력 · 학원 숙제 · 시간표/기록) ----------
+  function renderPlanner() {
+    document.querySelectorAll("#plannerSubTabs .pill-tab").forEach((b) => b.classList.toggle("active", b.dataset.pview === state.plannerView));
+    if (state.plannerView === "matrix") renderWeeklyMatrix();
+    else if (state.plannerView === "month") renderMonthCalendar();
+    else if (state.plannerView === "homework") renderHomeworkSub();
+    else renderTimetableAndStats();
+  }
+
+  function renderWeeklyMatrix() {
+    const wrap = document.getElementById("plannerContent");
+    const week = getWeekRange(TODAY_KEY);
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(week.start, i));
+    const subjectsOrder = ["수학", "영어", "과학", "사회", "한국사", "독서논술", "방문학습", "기타"];
+
+    // Weekly completion rate (separate from today)
+    let wTotal = 0, wDone = 0;
+    const dayMap = {};
+    dates.forEach((dk) => {
+      const d = ensureDayData(dk);
+      dayMap[dk] = d;
+      d.items.filter((i) => !i.optional && i.bucket !== "optional").forEach((i) => {
+        wTotal += 1;
+        if (i.done) wDone += 1;
+      });
+    });
+    const wPct = wTotal === 0 ? 0 : Math.round((wDone / wTotal) * 100);
+
+    wrap.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">주간 학습 계획표</h2>
+            <div class="card-sub">${week.start} ~ ${week.end} · 주간 달성률 <strong>${wPct}%</strong> (${wDone}/${wTotal})</div>
+          </div>
+        </div>
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>과목</th>
+                ${dates.map((dk) => {
+                  const d = parseDateKey(dk);
+                  return `<th class="${dk === TODAY_KEY ? "today-col" : ""}">${WEEKDAYS[d.getDay()]}<br><span style="font-weight:500;">${d.getMonth() + 1}/${d.getDate()}</span></th>`;
+                }).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${subjectsOrder.map((subj) => {
+                const hasAny = dates.some((dk) => dayMap[dk].items.some((it) => (subj === "기타" ? !subjectsOrder.slice(0, -1).includes(it.subject) : it.subject === subj)));
+                if (!hasAny) return "";
+                return `
+                  <tr>
+                    <td class="matrix-subj-cell"><span class="subj-dot ${dotCls(subj)}" style="display:inline-block;margin-right:5px;"></span>${subj}</td>
+                    ${dates.map((dk) => {
+                      const cellItems = dayMap[dk].items.filter((it) => (subj === "기타" ? !subjectsOrder.slice(0, -1).includes(it.subject) : it.subject === subj));
+                      return `<td>${cellItems.map((it) => `
+                        <div class="matrix-item ${it.done ? "done" : ""}" data-mx-date="${dk}" data-mx-id="${esc(it.id)}">
+                          <span class="check-btn ${it.done ? "checked" : ""}" style="width:16px;height:16px;border-radius:4px;font-size:10px;margin-top:1px;">${it.done ? "✓" : ""}</span>
+                          <span>${esc(getDisplayedTaskTitle(it))}</span>
+                        </div>
+                      `).join("")}</td>`;
+                    }).join("")}
+                  </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    wrap.querySelectorAll("[data-mx-id]").forEach((el) => {
+      el.onclick = () => {
+        if (lsGet("msp_mode", "student") === "guardian") return showToast("보호자 모드에서는 확인만 가능해요.");
+        const dk = el.dataset.mxDate;
+        const dd = ensureDayData(dk);
+        const it = dd.items.find((x) => x.id === el.dataset.mxId);
+        if (!it) return;
+        it.done = !it.done;
+        it.doneAt = it.done ? new Date().toISOString() : "";
+        syncWorkbookForTask(it, it.done);
+        safeSave("msp_day_" + dk, dd, true);
+        renderWeeklyMatrix();
+        if (it.done) showRandomCheerToast();
+      };
+    });
+  }
+
+  function renderMonthCalendar() {
+    const wrap = document.getElementById("plannerContent");
+    const y = state.calYear, m = state.calMonth;
+    const firstDay = new Date(y, m, 1);
+    const startDate = new Date(y, m, 1 - firstDay.getDay());
+    const mathHw = lsGet("msp_math_hw", []);
+    const events = lsGet("msp_events", []);
+
+    let gridHtml = "";
+    for (let i = 0; i < 42; i++) {
+      const cur = new Date(startDate);
+      cur.setDate(startDate.getDate() + i);
+      const key = toDateKey(cur);
+      const acads = getAcademiesForDate(key);
+      const hasHw = mathHw.some((h) => h.dueDate === key && h.status !== "완료");
+      const hasEv = events.some((e) => e.date === key) || cur.getDay() === 2 || cur.getDay() === 4;
+      const saved = lsGet("msp_day_" + key, null);
+      const hasDone = saved && (saved.items || []).some((t) => t.done);
+      gridHtml += `
+        <button type="button" class="cal-day ${cur.getMonth() === m ? "" : "other-month"} ${key === TODAY_KEY ? "today" : ""} ${key === state.calSelectedDate ? "selected" : ""}" data-caldate="${key}">
+          <span class="cal-day-num">${cur.getDate()}</span>
+          <span class="cal-dots">
+            ${acads.length ? `<span class="cal-dot dot-acad"></span>` : ""}
+            ${hasHw ? `<span class="cal-dot dot-hw"></span>` : ""}
+            ${hasEv ? `<span class="cal-dot dot-exam"></span>` : ""}
+            ${hasDone ? `<span class="cal-dot dot-done"></span>` : ""}
+          </span>
+        </button>`;
+    }
+
+    const dk = state.calSelectedDate;
+    const selAcads = getAcademiesForDate(dk);
+    const selEvents = events.filter((e) => e.date === dk);
+    const selTasks = ensureDayData(dk).items || [];
+
+    wrap.innerHTML = `
+      <div class="col-stack">
+        <div class="card">
+          <div class="card-head">
+            <button type="button" class="mini-btn" id="calPrev">◀</button>
+            <h2 class="card-title">${y}년 ${m + 1}월</h2>
+            <button type="button" class="mini-btn" id="calNext">▶</button>
+          </div>
+          <div class="cal-grid" style="margin-bottom:4px;">${WEEKDAYS.map((w) => `<div class="cal-weekday">${w}</div>`).join("")}</div>
+          <div class="cal-grid">${gridHtml}</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">${formatKoreanDate(dk)}</h3>
+            <button type="button" class="mini-btn pink" id="btnAddCalEv">+ 일정/시험</button>
+          </div>
+          ${selAcads.map((a) => `
+            <div class="simple-row">
+              <span><strong>${esc(a.name)}</strong> (${esc(a.startTime)}~${esc(a.endTime)}) ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span>
+              <button type="button" class="mini-btn" data-acad-ex="${esc(a.id)}">이 날 변경</button>
+            </div>
+          `).join("")}
+          ${selEvents.map((e) => `
+            <div class="simple-row">
+              <span><strong>${esc(e.title)}</strong> <span class="badge">${e.type === "exam" ? "시험" : "외부일정"}</span></span>
+              <button type="button" class="mini-btn danger" data-del-ev="${esc(e.id)}">삭제</button>
+            </div>
+          `).join("")}
+          <div class="section-label">
+            <span>이 날의 공부</span>
+            <button type="button" class="mini-btn" id="btnBatchMove">다른 날로 이동</button>
+          </div>
+          ${selTasks.map((t) => `<div class="simple-row"><span style="${t.done ? "text-decoration:line-through;color:var(--ink-soft);" : ""}">${t.done ? "✓ " : ""}${esc(getDisplayedTaskTitle(t))}</span></div>`).join("")}
+        </div>
+      </div>`;
+
+    wrap.querySelector("#calPrev").onclick = () => { state.calMonth -= 1; if (state.calMonth < 0) { state.calMonth = 11; state.calYear -= 1; } renderMonthCalendar(); };
+    wrap.querySelector("#calNext").onclick = () => { state.calMonth += 1; if (state.calMonth > 11) { state.calMonth = 0; state.calYear += 1; } renderMonthCalendar(); };
+    wrap.querySelectorAll("[data-caldate]").forEach((b) => { b.onclick = () => { state.calSelectedDate = b.dataset.caldate; renderMonthCalendar(); }; });
+    wrap.querySelector("#btnAddCalEv").onclick = () => openAddEventModal(dk);
+    wrap.querySelector("#btnBatchMove").onclick = () => openBatchMoveModal(dk);
+    wrap.querySelectorAll("[data-acad-ex]").forEach((b) => { b.onclick = () => openAcadExceptionModal(b.dataset.acadEx, dk); });
+    wrap.querySelectorAll("[data-del-ev]").forEach((b) => {
+      b.onclick = () => showConfirmModal("이 일정을 삭제할까요?", () => {
+        safeSave("msp_events", lsGet("msp_events", []).filter((e) => e.id !== b.dataset.delEv));
+        renderMonthCalendar();
+      });
+    });
+  }
+
+  function openAddEventModal(dateKey) {
+    openModal("외부 일정 · 시험 등록", `
+      <div class="form-group"><label class="form-label">일정 이름</label><input type="text" class="form-control" id="evTitle" placeholder="예: 가족 여행, 단원평가"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">날짜</label><input type="date" class="form-control" id="evDate" value="${dateKey}"></div>
+        <div class="form-group"><label class="form-label">종류</label><select class="form-control" id="evType"><option value="external">외부 일정</option><option value="exam">시험</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">메모</label><input type="text" class="form-control" id="evMemo"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="evSave">저장하기</button>
+    `, (body) => {
+      body.querySelector("#evSave").onclick = () => {
+        const title = body.querySelector("#evTitle").value.trim();
+        if (!title) return;
+        const list = lsGet("msp_events", []);
+        list.push({ id: uid("ev"), title, date: body.querySelector("#evDate").value || dateKey, type: body.querySelector("#evType").value, memo: body.querySelector("#evMemo").value.trim() });
+        if (safeSave("msp_events", list)) { closeModal(); renderMonthCalendar(); }
+      };
+    });
+  }
+
+  function openBatchMoveModal(fromDate) {
+    const dayData = ensureDayData(fromDate);
+    const pending = dayData.items.filter((t) => !t.done);
+    if (!pending.length) return showToast("이동할 미완료 공부가 없어요.");
+    const earliestDue = lsGet("msp_math_hw", []).filter((h) => h.status !== "완료" && h.dueDate).map((h) => h.dueDate).sort()[0] || "";
+    openModal("공부 일정 이동", `
+      ${earliestDue ? `<div class="card-soft" style="margin-bottom:8px; font-size:12px;">진행 중인 숙제 마감일(${esc(earliestDue)})을 넘기지 않도록 확인해 주세요.</div>` : ""}
+      <div class="form-group"><label class="form-label">이동할 날짜</label><input type="date" class="form-control" id="bmDate" value="${addDays(fromDate, 1)}"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="bmSave">이동하기</button>
+    `, (body) => {
+      body.querySelector("#bmSave").onclick = () => {
+        const td = body.querySelector("#bmDate").value;
+        if (!td || td === fromDate) return;
+        const target = ensureDayData(td);
+        pending.forEach((p) => { if (!target.items.some((x) => x.title === p.title)) target.items.push({ ...p, id: uid("t"), done: false }); });
+        dayData.items = dayData.items.filter((t) => t.done);
+        safeSave("msp_day_" + td, target, true);
+        if (safeSave("msp_day_" + fromDate, dayData)) { closeModal(); renderMonthCalendar(); }
+      };
+    });
+  }
+
+  function openAcadExceptionModal(acadId, dateKey) {
+    const all = lsGet("msp_academies", []);
+    const acad = all.find((a) => a.id === acadId);
+    if (!acad) return;
+    const dt = getTimeForDay(acad, getDayNum(dateKey));
+    openModal(`${acad.name} (${dateKey})`, `
+      <div class="form-group"><label class="form-label">변경 종류</label><select class="form-control" id="exType"><option value="normal">정규</option><option value="cancel">이 날 휴강</option><option value="makeup">보강/시간 변경</option></select></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">시작</label><input type="time" class="form-control" id="exStart" value="${esc(dt.startTime)}"></div>
+        <div class="form-group"><label class="form-label">종료</label><input type="time" class="form-control" id="exEnd" value="${esc(dt.endTime)}"></div>
+      </div>
+      <button type="button" class="btn-primary" style="width:100%;" id="exSave">저장</button>
+    `, (body) => {
+      body.querySelector("#exSave").onclick = () => {
+        const t = body.querySelector("#exType").value;
+        if (!acad.exceptions) acad.exceptions = {};
+        if (t === "normal") delete acad.exceptions[dateKey];
+        else acad.exceptions[dateKey] = { type: t, startTime: body.querySelector("#exStart").value, endTime: body.querySelector("#exEnd").value };
+        if (safeSave("msp_academies", all)) { closeModal(); renderMonthCalendar(); }
+      };
+    });
+  }
+
+  // ---------- 학원 숙제 Sub-tab inside 플래너 ----------
+  function renderHomeworkSub() {
+    const wrap = document.getElementById("plannerContent");
+    const vkorName = getAcademyName("vkor", "방문학습");
+    const visitTabLabel = vkorName.includes("눈높이") ? "눈높이" : vkorName;
+    wrap.innerHTML = `
+      <div class="pill-tabs" id="hwSubTabs">
+        <button type="button" class="pill-tab ${state.hwView === "math" ? "active" : ""}" data-hwview="math">${esc(getAcademyName("math", "수학학원"))}</button>
+        <button type="button" class="pill-tab ${state.hwView === "english" ? "active" : ""}" data-hwview="english">${esc(getAcademyName("eng", "영어학원"))}</button>
+        <button type="button" class="pill-tab ${state.hwView === "visit" ? "active" : ""}" data-hwview="visit">${esc(visitTabLabel)}</button>
+        <button type="button" class="pill-tab ${state.hwView === "essay" ? "active" : ""}" data-hwview="essay">${esc(getAcademyName("essay", "독서논술"))}</button>
+      </div>
+      <div id="hwInner"></div>
+    `;
+    wrap.querySelectorAll("[data-hwview]").forEach((b) => {
+      b.onclick = () => { state.hwView = b.dataset.hwview; sessionStorage.setItem("msp_hw_view", state.hwView); renderHomeworkSub(); };
+    });
+    const inner = wrap.querySelector("#hwInner");
+    if (state.hwView === "math") renderMathHw(inner);
+    else if (state.hwView === "english") renderEnglishHw(inner);
+    else if (state.hwView === "visit") renderVisitHw(inner);
+    else renderEssayHw(inner);
+  }
+
+  function defaultMathDueDate(fromKey) {
+    const d = getDayNum(fromKey);
+    if (d === 1 || d === 3) return addDays(fromKey, 2);
+    if (d === 5) return addDays(fromKey, 3);
+    return addDays(fromKey, 2);
+  }
+
+  function renderMathHw(wrap) {
+    const list = lsGet("msp_math_hw", []);
+    const mathName = getAcademyName("math", "수학학원");
+    wrap.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">${esc(mathName)} 숙제</h3>
+          <button type="button" class="mini-btn pink" id="btnAddMathHw">+ 숙제 등록</button>
+        </div>
+        ${list.length === 0 ? `<div class="empty-state">등록된 숙제가 없어요.</div>` : list.map((h) => `
+          <div class="diary-row ${h.status === "완료" ? "done" : ""}">
+            <button type="button" class="check-btn" data-math-toggle="${esc(h.id)}">${h.status === "완료" ? "✓" : ""}</button>
+            <span class="subj-dot dot-math"></span>
+            <div class="diary-main" data-math-edit="${esc(h.id)}">
+              <div class="diary-title">${esc(h.content)}</div>
+              <div class="diary-sub">마감 ${esc(h.dueDate)}${Array.isArray(h.books) && h.books.length ? " · " + h.books.map((b) => `${b.book}${b.pages ? `(${b.pages})` : ""}`).join(", ") : ""}</div>
+            </div>
+            <button type="button" class="mini-btn danger" data-math-del="${esc(h.id)}">삭제</button>
+          </div>
+        `).join("")}
+      </div>`;
+    wrap.querySelector("#btnAddMathHw").onclick = () => openMathHwModal(null, () => renderMathHw(wrap));
+    wrap.querySelectorAll("[data-math-toggle]").forEach((b) => {
+      b.onclick = () => {
+        const all = lsGet("msp_math_hw", []);
+        const t = all.find((x) => x.id === b.dataset.mathToggle);
+        if (t) { t.status = t.status === "완료" ? "진행 중" : "완료"; safeSave("msp_math_hw", all, true); renderMathHw(wrap); if (t.status === "완료") showRandomCheerToast(); }
+      };
+    });
+    wrap.querySelectorAll("[data-math-edit]").forEach((b) => {
+      b.onclick = () => openMathHwModal(lsGet("msp_math_hw", []).find((x) => x.id === b.dataset.mathEdit), () => renderMathHw(wrap));
+    });
+    wrap.querySelectorAll("[data-math-del]").forEach((b) => {
+      b.onclick = () => showConfirmModal("이 숙제를 삭제할까요?", () => {
+        safeSave("msp_math_hw", lsGet("msp_math_hw", []).filter((x) => x.id !== b.dataset.mathDel));
+        renderMathHw(wrap);
+      });
+    });
+  }
+
+  function openMathHwModal(existing, onDone) {
+    const defDue = existing ? existing.dueDate : defaultMathDueDate(TODAY_KEY);
+    const initialBooks = (existing && Array.isArray(existing.books) && existing.books.length) ? existing.books : [{ book: existing ? (existing.book || "") : "", pages: existing ? (existing.pages || "") : "" }];
+    function bookRowHtml(bk) {
+      return `
+        <div class="math-book-row card-soft" style="margin-bottom:6px;">
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:4px;"><label class="form-label">교재명</label><input type="text" class="form-control mb-book" value="${esc(bk.book || "")}"></div>
+            <div class="form-group" style="margin-bottom:4px;"><label class="form-label">페이지 · 번호</label><input type="text" class="form-control mb-pages" value="${esc(bk.pages || "")}"></div>
+          </div>
+          <div style="text-align:right;"><button type="button" class="mini-btn danger mb-del">삭제</button></div>
+        </div>`;
+    }
+    openModal(existing ? "숙제 수정" : `${getAcademyName("math", "수학학원")} 숙제 등록`, `
+      <div class="form-group"><label class="form-label">숙제 내용</label><input type="text" class="form-control" id="mContent" value="${esc(existing ? existing.content : "")}"></div>
+      <div class="flex-between" style="margin-bottom:6px;"><span class="form-label" style="margin:0;">교재 (여러 권 추가 가능)</span><button type="button" class="mini-btn pink" id="mAddBook">+ 교재 추가</button></div>
+      <div id="mBooksWrap">${initialBooks.map(bookRowHtml).join("")}</div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">제출 마감일</label><input type="date" class="form-control" id="mDue" value="${esc(defDue)}"></div>
+        <div class="form-group"><label class="form-label">상태</label><select class="form-control" id="mStatus"><option value="진행 중" ${existing && existing.status === "진행 중" ? "selected" : ""}>진행 중</option><option value="완료" ${existing && existing.status === "완료" ? "selected" : ""}>완료</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">메모 (선택)</label><input type="text" class="form-control" id="mQuestion" value="${esc(existing ? (existing.question || "") : "")}"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="mSaveBtn">저장하기</button>
+    `, (body) => {
+      const booksWrap = body.querySelector("#mBooksWrap");
+      function bindDel() {
+        booksWrap.querySelectorAll(".mb-del").forEach((b) => {
+          b.onclick = () => {
+            if (booksWrap.querySelectorAll(".math-book-row").length <= 1) { b.closest(".math-book-row").querySelectorAll("input").forEach((i) => { i.value = ""; }); return; }
+            b.closest(".math-book-row").remove();
+          };
+        });
+      }
+      bindDel();
+      body.querySelector("#mAddBook").onclick = () => { booksWrap.insertAdjacentHTML("beforeend", bookRowHtml({ book: "", pages: "" })); bindDel(); };
+      body.querySelector("#mSaveBtn").onclick = () => {
+        const content = body.querySelector("#mContent").value.trim();
+        if (!content) return showToast("숙제 내용을 입력해 주세요.");
+        const books = Array.from(booksWrap.querySelectorAll(".math-book-row")).map((r) => ({ book: r.querySelector(".mb-book").value.trim(), pages: r.querySelector(".mb-pages").value.trim() })).filter((b) => b.book || b.pages);
+        const all = lsGet("msp_math_hw", []);
+        const item = { id: existing ? existing.id : uid("mhw"), content, books, book: books.map((b) => b.book).join(", "), pages: books.map((b) => b.pages).join(", "), dueDate: body.querySelector("#mDue").value || defDue, status: body.querySelector("#mStatus").value, question: body.querySelector("#mQuestion").value.trim() };
+        if (existing) { const i = all.findIndex((x) => x.id === existing.id); if (i !== -1) all[i] = item; }
+        else all.unshift(item);
+        if (safeSave("msp_math_hw", all)) { closeModal(); if (onDone) onDone(); }
+      };
+    });
+  }
+
+  function renderEnglishHw(wrap) {
+    const week = getWeekRange(TODAY_KEY);
+    const engName = getAcademyName("eng", "영어학원");
+    const eng = lsGet("msp_eng_hw", { onlineWeekStart: week.start, onlineDue: week.end, online: [], paper: [], grammar: [], other: [] });
+    wrap.innerHTML = `
+      <div class="col-stack">
+        ${[
+          { key: "online", title: `${engName} 온라인 숙제 (일요일 마감)` },
+          { key: "paper", title: "지면 · 문법 · 기타 숙제" }
+        ].map((sec) => {
+          const items = sec.key === "online" ? (eng.online || []) : [...(eng.paper || []), ...(eng.grammar || []), ...(eng.other || [])];
+          return `
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">${esc(sec.title)}</h3>
+                <button type="button" class="mini-btn pink" data-eadd="${sec.key === "online" ? "online" : "paper"}">+ 추가</button>
+              </div>
+              ${items.length === 0 ? `<div class="empty-state">등록된 숙제가 없어요.</div>` : items.map((x) => `
+                <div class="diary-row ${x.done ? "done" : ""}">
+                  <button type="button" class="check-btn" data-etog="${esc(x.id)}">${x.done ? "✓" : ""}</button>
+                  <span class="subj-dot dot-eng"></span>
+                  <div class="diary-main"><div class="diary-title">${esc(x.title)}</div><div class="diary-sub">마감 ${esc(x.dueDate || "")}</div></div>
+                  <button type="button" class="mini-btn danger" data-edel="${esc(x.id)}">삭제</button>
+                </div>
+              `).join("")}
+            </div>`;
+        }).join("")}
+      </div>`;
+    wrap.querySelectorAll("[data-eadd]").forEach((b) => {
+      b.onclick = () => openModal("영어 숙제 등록", `
+        <div class="form-group"><label class="form-label">과제 내용</label><input type="text" class="form-control" id="etTitle"></div>
+        <div class="form-group"><label class="form-label">마감일</label><input type="date" class="form-control" id="etDue" value="${b.dataset.eadd === "online" ? eng.onlineDue : addDays(TODAY_KEY, 2)}"></div>
+        <button type="button" class="btn-primary" style="width:100%;" id="etSave">저장</button>
+      `, (body) => {
+        body.querySelector("#etSave").onclick = () => {
+          const t = body.querySelector("#etTitle").value.trim();
+          if (!t) return;
+          eng[b.dataset.eadd].unshift({ id: uid("ehw"), title: t, dueDate: body.querySelector("#etDue").value, done: false });
+          if (safeSave("msp_eng_hw", eng)) { closeModal(); renderEnglishHw(wrap); }
+        };
+      });
+    });
+    wrap.querySelectorAll("[data-etog]").forEach((b) => {
+      b.onclick = () => {
+        ["online", "paper", "grammar", "other"].forEach((k) => {
+          const t = (eng[k] || []).find((x) => x.id === b.dataset.etog);
+          if (t) t.done = !t.done;
+        });
+        safeSave("msp_eng_hw", eng, true);
+        renderEnglishHw(wrap);
+      };
+    });
+    wrap.querySelectorAll("[data-edel]").forEach((b) => {
+      b.onclick = () => showConfirmModal("삭제할까요?", () => {
+        ["online", "paper", "grammar", "other"].forEach((k) => { eng[k] = (eng[k] || []).filter((x) => x.id !== b.dataset.edel); });
+        safeSave("msp_eng_hw", eng);
+        renderEnglishHw(wrap);
+      });
+    });
+  }
+
+  function renderVisitHw(wrap) {
+    const cycle = getVisitCycle(TODAY_KEY);
+    const vkorAcad = getAcademyByRole("vkor");
+    const korName = (vkorAcad && vkorAcad.name && vkorAcad.name.includes("눈높이")) ? "눈높이 국어" : getAcademyName("vkor", "방문학습 국어");
+    const mathName = korName.includes("눈높이") ? "눈높이 수학" : "방문학습 수학 연산";
+    const kor = lsGet("msp_visit_kor", { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, todayDone: 0, todayDate: TODAY_KEY, unit: "장" });
+    const math = lsGet("msp_visit_math", { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, todayDone: 0, todayDate: TODAY_KEY, unit: "장" });
+
+    function card(key, label, d) {
+      const has = d.total > 0;
+      const pct = has ? Math.min(100, Math.round((d.done / d.total) * 100)) : 0;
+      return `
+        <div class="card">
+          <div class="card-head">
+            <div><h3 class="card-title">${esc(label)}</h3><div class="card-sub">목요일 마감 (${esc(d.dueDate || cycle.due)})</div></div>
+            <button type="button" class="mini-btn pink" data-vedit="${key}">분량 입력</button>
+          </div>
+          ${!has ? `<div class="empty-state">전체 분량을 입력해 주세요.</div>` : `
+            <div class="flex-between" style="margin-bottom:4px;"><strong class="progress-big">${pct}%</strong><span class="card-sub">${d.done}/${d.total}${esc(d.unit)} (남음 ${Math.max(0, d.total - d.done)}${esc(d.unit)})</span></div>
+            <div class="progress-track" style="margin-bottom:8px;"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <div class="flex-between"><button type="button" class="btn-secondary" data-vstep="${key}:-1">-1${esc(d.unit)}</button><button type="button" class="btn-primary" data-vstep="${key}:1">+1${esc(d.unit)} 완료</button></div>
+          `}
+        </div>`;
+    }
+    wrap.innerHTML = `<div class="cards-grid">${card("msp_visit_kor", korName, kor)}${card("msp_visit_math", mathName, math)}</div>`;
+    wrap.querySelectorAll("[data-vstep]").forEach((b) => {
+      b.onclick = () => {
+        const [k, delta] = b.dataset.vstep.split(":");
+        const d = lsGet(k, { total: 0, done: 0, unit: "장" });
+        d.done = Math.max(0, Math.min(d.total, d.done + Number(delta)));
+        safeSave(k, d, true);
+        renderVisitHw(wrap);
+        if (Number(delta) > 0) showRandomCheerToast();
+      };
+    });
+    wrap.querySelectorAll("[data-vedit]").forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.vedit;
+        const d = lsGet(k, { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, unit: "장" });
+        openModal("방문학습 분량 입력", `
+          <div class="form-row">
+            <div class="form-group"><label class="form-label">이번 주 전체</label><input type="number" class="form-control" id="vt" value="${d.total || ""}" min="0"></div>
+            <div class="form-group"><label class="form-label">단위</label><select class="form-control" id="vu">${["장", "페이지", "권", "세트"].map((u) => `<option value="${u}" ${d.unit === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+          </div>
+          <div class="form-group"><label class="form-label">누적 완료</label><input type="number" class="form-control" id="vd" value="${d.done || 0}" min="0"></div>
+          <button type="button" class="btn-primary" style="width:100%;" id="vs">저장</button>
+        `, (body) => {
+          body.querySelector("#vs").onclick = () => {
+            d.total = Math.max(0, Number(body.querySelector("#vt").value) || 0);
+            d.done = Math.max(0, Math.min(d.total || 9999, Number(body.querySelector("#vd").value) || 0));
+            d.unit = body.querySelector("#vu").value;
+            if (safeSave(k, d)) { closeModal(); renderVisitHw(wrap); }
+          };
+        });
+      };
+    });
+  }
+
+  function parseEssayNotice(raw) {
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const res = { topic: lines[0] || "", homeworks: [], supplies: [] };
+    let sec = "";
+    lines.slice(1).forEach((l) => {
+      if (/^숙제/.test(l)) { sec = "hw"; return; }
+      if (/^준비물/.test(l)) { sec = "sup"; return; }
+      if (sec === "hw") res.homeworks.push({ id: uid("eh"), text: l, done: false });
+      else if (sec === "sup") res.supplies.push({ id: uid("es"), text: l, done: false });
+    });
+    return res;
+  }
+
+  function renderEssayHw(wrap) {
+    const list = lsGet("msp_essay_notices", []);
+    const essayName = getAcademyName("essay", "독서논술");
+    wrap.innerHTML = `
+      <div class="col-stack">
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:6px;">${esc(essayName)} 안내문 분석</h3>
+          <textarea class="form-control" id="essIn" placeholder="선생님 안내문을 붙여넣으세요"></textarea>
+          <button type="button" class="btn-primary" style="width:100%; margin-top:8px;" id="essParse">분석 후 등록</button>
+        </div>
+        ${list.map((n) => `
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">${esc(n.topic)}</h3><button type="button" class="mini-btn danger" data-esdel="${esc(n.id)}">삭제</button></div>
+            ${(n.homeworks || []).map((h) => `<div class="diary-row ${h.done ? "done" : ""}"><button type="button" class="check-btn" data-eshw="${esc(n.id)}:${esc(h.id)}">${h.done ? "✓" : ""}</button><div class="diary-main"><div class="diary-title">${esc(h.text)}</div></div></div>`).join("")}
+            ${(n.supplies || []).length ? `<div class="card-sub" style="margin-top:6px;">준비물: ${esc(n.supplies.map((s) => s.text).join(", "))}</div>` : ""}
+          </div>
+        `).join("")}
+      </div>`;
+    wrap.querySelector("#essParse").onclick = () => {
+      const raw = wrap.querySelector("#essIn").value.trim();
+      if (!raw) return;
+      const p = parseEssayNotice(raw);
+      const all = lsGet("msp_essay_notices", []);
+      all.unshift({ id: uid("ess"), ...p });
+      if (safeSave("msp_essay_notices", all)) renderEssayHw(wrap);
+    };
+    wrap.querySelectorAll("[data-eshw]").forEach((b) => {
+      b.onclick = () => {
+        const [nid, hid] = b.dataset.eshw.split(":");
+        const all = lsGet("msp_essay_notices", []);
+        const n = all.find((x) => x.id === nid);
+        const h = n && n.homeworks.find((x) => x.id === hid);
+        if (h) { h.done = !h.done; safeSave("msp_essay_notices", all, true); renderEssayHw(wrap); }
+      };
+    });
+    wrap.querySelectorAll("[data-esdel]").forEach((b) => {
+      b.onclick = () => showConfirmModal("삭제할까요?", () => {
+        safeSave("msp_essay_notices", lsGet("msp_essay_notices", []).filter((x) => x.id !== b.dataset.esdel));
+        renderEssayHw(wrap);
+      });
+    });
+  }
+
+  function renderTimetableAndStats() {
+    const wrap = document.getElementById("plannerContent");
+    const term = lsGet("msp_term", "semester");
+    const acads = lsGet("msp_academies", []).filter((a) => a.term === term);
+    const order = [1, 2, 3, 4, 5, 6, 0];
+    wrap.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">학원 시간표 (${term === "vacation" ? "방학" : "학기 중"})</h2>
+          <button type="button" class="mini-btn pink" id="goSetAcad">편집</button>
+        </div>
+        ${order.map((d) => {
+          const list = acads.filter((a) => a.days && a.days.includes(d));
+          if (!list.length) return "";
+          return `<div class="simple-row"><strong>${WEEKDAYS[d]}</strong><span>${list.map((a) => { const dt = getTimeForDay(a, d); return `${esc(a.name)}(${esc(dt.startTime)}~${esc(dt.endTime)})`; }).join(" · ")}</span></div>`;
+        }).join("")}
+      </div>`;
+    wrap.querySelector("#goSetAcad").onclick = () => switchTab("settings");
+  }
+
+  // ---------- ③ 교재 관리 ----------
+  function renderBooks() {
+    document.querySelectorAll("#bookSubTabs .pill-tab").forEach((b) => b.classList.toggle("active", b.dataset.bookview === state.bookView));
+    if (state.bookView === "workbooks") renderWorkbooks();
+    else renderFreeReading();
+  }
+
+  function renderWorkbooks() {
+    const wrap = document.getElementById("booksContent");
+    const list = lsGet("msp_workbooks", []);
+    wrap.innerHTML = `
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h2 class="card-title">문제집 진도</h2>
+        <button type="button" class="mini-btn pink" id="btnAddWb">+ 교재 추가</button>
+      </div>
+      <div class="cards-grid">
+        ${list.map((wb) => {
+          const start = wb.startPage || 1;
+          const span = Math.max(1, wb.totalPages - start + 1);
+          const done = wb.currentPage >= start ? wb.currentPage - start + 1 : 0;
+          const pct = Math.min(100, Math.round((done / span) * 100));
+          const nextRange = getWorkbookNextRange(wb);
+          return `
+            <div class="card">
+              <div class="wb-card" data-wb-detail="${esc(wb.id)}" style="cursor:pointer;">
+                ${wb.coverData ? `<img src="${wb.coverData}" class="wb-cover" alt="${esc(wb.title)}">` : `<div class="wb-cover">${esc(wb.subject)}</div>`}
+                <div style="flex:1; min-width:0;">
+                  <div class="flex-between">
+                    <strong style="font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(wb.title)}</strong>
+                    <span class="badge">${pct}%</span>
+                  </div>
+                  <div class="card-sub">${wb.currentPage || 0} / ${wb.totalPages}p</div>
+                  ${nextRange ? `<div class="card-sub" style="color:var(--pink-deep); font-weight:600;">오늘 분량: ${esc(nextRange)}</div>` : ""}
+                  <div class="progress-track" style="margin-top:6px;"><div class="progress-fill" style="width:${pct}%"></div></div>
+                </div>
+              </div>
+              <div style="margin-top:8px; text-align:right;">
+                <button type="button" class="mini-btn pink" data-wb-prog="${esc(wb.id)}">페이지 기록</button>
+              </div>
+            </div>`;
+        }).join("")}
+      </div>`;
+
+    wrap.querySelector("#btnAddWb").onclick = () => openWorkbookModal(null);
+    wrap.querySelectorAll("[data-wb-prog]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const all = lsGet("msp_workbooks", []);
+        const wb = all.find((x) => x.id === b.dataset.wbProg);
+        if (!wb) return;
+        openModal(`${wb.title} 페이지 기록`, `
+          <div class="form-group"><label class="form-label">현재 페이지 (전체 ${wb.totalPages}p)</label><input type="number" class="form-control" id="wbCur" value="${wb.currentPage || 0}" min="0" max="${wb.totalPages}"></div>
+          <button type="button" class="btn-primary" style="width:100%;" id="wbSave">저장</button>
+        `, (body) => {
+          body.querySelector("#wbSave").onclick = () => {
+            wb.currentPage = Math.max(0, Math.min(wb.totalPages, Number(body.querySelector("#wbCur").value) || 0));
+            if (safeSave("msp_workbooks", all)) { closeModal(); renderWorkbooks(); }
+          };
+        });
+      };
+    });
+    wrap.querySelectorAll("[data-wb-detail]").forEach((el) => {
+      el.onclick = () => {
+        const wb = lsGet("msp_workbooks", []).find((x) => x.id === el.dataset.wbDetail);
+        if (!wb) return;
+        openModal(wb.title, `
+          <div class="card-sub" style="margin-bottom:8px;">과목: ${esc(wb.subject)} · 시작 ${wb.startPage || 1}p · 목표일 ${esc(wb.targetDate || "미정")}</div>
+          ${wb.note ? `<div class="card-soft" style="margin-bottom:8px; font-size:13px;">${esc(wb.note)}</div>` : ""}
+          ${wb.roadmap ? `<div class="card-soft" style="margin-bottom:10px; font-size:12.5px;"><strong>상세 학습 계획</strong><br>${wb.roadmap.map(esc).join("<br>")}</div>` : ""}
+          <div class="flex-wrap" style="justify-content:space-between;">
+            <button type="button" class="mini-btn ebs" id="wbDiff">이해가 어려워요</button>
+            <button type="button" class="mini-btn" id="wbEdit">수정</button>
+            <button type="button" class="mini-btn danger" id="wbDel">삭제</button>
+          </div>
+        `, (body) => {
+          body.querySelector("#wbDiff").onclick = () => { closeModal(); openDifficultModal({ subject: wb.subject, book: wb.title }); };
+          body.querySelector("#wbEdit").onclick = () => { closeModal(); openWorkbookModal(wb); };
+          body.querySelector("#wbDel").onclick = () => showConfirmModal("이 교재를 삭제할까요?", () => {
+            safeSave("msp_workbooks", lsGet("msp_workbooks", []).filter((x) => x.id !== wb.id));
+            renderWorkbooks();
+          });
+        });
+      };
+    });
+  }
+
+  function openWorkbookModal(existing) {
+    openModal(existing ? "교재 수정" : "새 교재 추가", `
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">교재명</label><input type="text" class="form-control" id="wbTitle" value="${esc(existing ? existing.title : "")}"></div>
+        <div class="form-group"><label class="form-label">과목</label><select class="form-control" id="wbSubj">${SUBJECTS.map((s) => `<option value="${s}" ${existing && existing.subject === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">전체 페이지</label><input type="number" class="form-control" id="wbTotal" value="${existing ? existing.totalPages : 100}" min="1"></div>
+        <div class="form-group"><label class="form-label">현재 페이지</label><input type="number" class="form-control" id="wbCur" value="${existing ? (existing.currentPage || 0) : 0}" min="0"></div>
+      </div>
+      <div class="form-group"><label class="form-label">하루 공부 분량 (예: 6페이지)</label><input type="text" class="form-control" id="wbDaily" value="${esc(existing ? (existing.dailyAmount || "") : "")}"></div>
+      <div class="form-group"><label class="form-label">표지 사진</label><input type="file" accept="image/*" class="form-control" id="wbCover"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="wbSaveBtn">저장</button>
+    `, (body) => {
+      let coverData = existing ? (existing.coverData || "") : "";
+      body.querySelector("#wbCover").onchange = (e) => readImageResized(e.target.files[0], (d) => { coverData = d; });
+      body.querySelector("#wbSaveBtn").onclick = () => {
+        const title = body.querySelector("#wbTitle").value.trim();
+        if (!title) return;
+        const all = lsGet("msp_workbooks", []);
+        const item = { ...(existing || {}), id: existing ? existing.id : uid("wb"), title, subject: body.querySelector("#wbSubj").value, totalPages: Math.max(1, Number(body.querySelector("#wbTotal").value) || 1), currentPage: Math.max(0, Number(body.querySelector("#wbCur").value) || 0), dailyAmount: body.querySelector("#wbDaily").value.trim(), coverData };
+        if (existing) { const i = all.findIndex((x) => x.id === existing.id); if (i !== -1) all[i] = item; }
+        else all.push(item);
+        if (safeSave("msp_workbooks", all)) { closeModal(); renderWorkbooks(); }
+      };
+    });
+  }
+
+  function renderFreeReading() {
+    const wrap = document.getElementById("booksContent");
+    const list = lsGet("msp_reading", []);
+    wrap.innerHTML = `
+      <div class="flex-between" style="margin-bottom:10px;">
+        <h2 class="card-title">자유 독서</h2>
+        <button type="button" class="mini-btn pink" id="btnAddBook">+ 책 기록</button>
+      </div>
+      <div class="cards-grid">
+        ${list.length === 0 ? `<div class="card empty-state">기록한 책이 없어요.</div>` : list.map((b) => {
+          const pct = b.totalPages > 0 ? Math.min(100, Math.round(((b.currentPage || 0) / b.totalPages) * 100)) : 0;
+          return `
+            <div class="card">
+              <div class="wb-card">
+                ${b.coverData ? `<img src="${b.coverData}" class="wb-cover" alt="${esc(b.title)}">` : `<div class="wb-cover">책</div>`}
+                <div style="flex:1; min-width:0;">
+                  <div class="flex-between"><strong>${esc(b.title)}</strong><span class="badge ${b.finishDate ? "badge-mint" : ""}">${b.finishDate ? "완독" : pct + "%"}</span></div>
+                  <div class="card-sub">${esc(b.author || "")} · ${b.currentPage || 0}/${b.totalPages || 0}p</div>
+                </div>
+              </div>
+              <div style="margin-top:8px; text-align:right;"><button type="button" class="mini-btn danger" data-bdel="${esc(b.id)}">삭제</button></div>
+            </div>`;
+        }).join("")}
+      </div>`;
+    wrap.querySelector("#btnAddBook").onclick = () => openModal("독서 기록", `
+      <div class="form-row"><div class="form-group"><label class="form-label">책 제목</label><input type="text" class="form-control" id="bt"></div><div class="form-group"><label class="form-label">저자</label><input type="text" class="form-control" id="ba"></div></div>
+      <div class="form-row"><div class="form-group"><label class="form-label">전체 쪽</label><input type="number" class="form-control" id="btp" value="200"></div><div class="form-group"><label class="form-label">읽은 쪽</label><input type="number" class="form-control" id="bcp" value="0"></div></div>
+      <div class="form-group"><label class="form-label">한 줄 감상</label><input type="text" class="form-control" id="bth"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="bsv">저장</button>
+    `, (body) => {
+      body.querySelector("#bsv").onclick = () => {
+        const title = body.querySelector("#bt").value.trim();
+        if (!title) return;
+        const all = lsGet("msp_reading", []);
+        all.unshift({ id: uid("bk"), title, author: body.querySelector("#ba").value.trim(), totalPages: Number(body.querySelector("#btp").value) || 1, currentPage: Number(body.querySelector("#bcp").value) || 0, thought: body.querySelector("#bth").value.trim() });
+        if (safeSave("msp_reading", all)) { closeModal(); renderFreeReading(); }
+      };
+    });
+    wrap.querySelectorAll("[data-bdel]").forEach((b) => {
+      b.onclick = () => showConfirmModal("삭제할까요?", () => {
+        safeSave("msp_reading", lsGet("msp_reading", []).filter((x) => x.id !== b.dataset.bdel));
+        renderFreeReading();
+      });
+    });
+  }
+
+  // ---------- ④ 복습 노트 ----------
+  function openDifficultModal(prefill) {
+    const subj = SUBJECTS.includes(prefill.subject) ? prefill.subject : "과학";
+    openModal("이해가 어려워요 · 복습 등록", `
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">과목</label><select class="form-control" id="rvSubj">${SUBJECTS.map((s) => `<option value="${s}" ${s === subj ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        <div class="form-group"><label class="form-label">교재</label><input type="text" class="form-control" id="rvBook" value="${esc(prefill.book || "")}"></div>
+      </div>
+      <div class="form-group"><label class="form-label">페이지</label><input type="text" class="form-control" id="rvPage"></div>
+      <div class="form-group"><label class="form-label">질문 메모 / 모르는 내용</label><textarea class="form-control" id="rvDesc">${esc(prefill.content || "")}</textarea></div>
+      <div class="form-group"><label class="form-label">문제 사진 (선택)</label><input type="file" accept="image/*" class="form-control" id="rvPhoto"></div>
+      <button type="button" class="btn-primary" style="width:100%;" id="rvSave">저장하기</button>
+    `, (body) => {
+      let photoData = "";
+      body.querySelector("#rvPhoto").onchange = (e) => readImageResized(e.target.files[0], (d) => { photoData = d; });
+      body.querySelector("#rvSave").onclick = () => {
+        const all = lsGet("msp_reviews", []);
+        all.unshift({
+          id: uid("rev"),
+          createdAt: TODAY_KEY,
+          subject: body.querySelector("#rvSubj").value,
+          book: body.querySelector("#rvBook").value.trim(),
+          page: body.querySelector("#rvPage").value.trim(),
+          desc: body.querySelector("#rvDesc").value.trim() || "복습 필요",
+          photoData,
+          status: "이해 필요"
+        });
+        if (safeSave("msp_reviews", all)) { closeModal(); if (state.activeTab === "review") renderReview(); }
+      };
+    });
+  }
+
+  function renderReview() {
+    const wrap = document.getElementById("reviewContent");
+    const reviews = lsGet("msp_reviews", []);
+    const filtered = reviews.filter((r) => state.reviewFilterStatus === "전체" || r.status === state.reviewFilterStatus);
+
+    wrap.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">복습 노트</h2>
+          <button type="button" class="mini-btn pink" id="btnAddRev">+ 복습 등록</button>
+        </div>
+        <div class="pill-tabs" style="margin-bottom:8px;">
+          ${["전체", "이해 필요", "복습 중", "이해 완료"].map((st) => `<button type="button" class="pill-tab ${state.reviewFilterStatus === st ? "active" : ""}" data-rst="${st}">${st}</button>`).join("")}
+        </div>
+        ${filtered.length === 0 ? `<div class="empty-state">등록된 복습 노트가 없어요.</div>` : filtered.map((r) => `
+          <div class="diary-row ${r.status === "이해 완료" ? "done" : ""}">
+            <button type="button" class="check-btn" data-rcomp="${esc(r.id)}">${r.status === "이해 완료" ? "✓" : ""}</button>
+            <span class="subj-dot ${dotCls(r.subject)}"></span>
+            <div class="diary-main">
+              <div class="diary-title">${esc(r.desc)}</div>
+              <div class="diary-sub">${esc(r.subject)}${r.book ? ` · ${esc(r.book)}` : ""}${r.page ? ` ${esc(r.page)}` : ""} · ${esc(r.status)}</div>
+              ${r.photoData ? `<img src="${r.photoData}" class="thumb-img" alt="문제 사진">` : ""}
+            </div>
+            <button type="button" class="mini-btn danger" data-rdel="${esc(r.id)}">삭제</button>
+          </div>
+        `).join("")}
+      </div>`;
+
+    wrap.querySelector("#btnAddRev").onclick = () => openDifficultModal({});
+    wrap.querySelectorAll("[data-rst]").forEach((b) => { b.onclick = () => { state.reviewFilterStatus = b.dataset.rst; renderReview(); }; });
+    wrap.querySelectorAll("[data-rcomp]").forEach((b) => {
+      b.onclick = () => {
+        const all = lsGet("msp_reviews", []);
+        const r = all.find((x) => x.id === b.dataset.rcomp);
+        if (r) { r.status = r.status === "이해 완료" ? "이해 필요" : "이해 완료"; safeSave("msp_reviews", all, true); renderReview(); }
+      };
+    });
+    wrap.querySelectorAll("[data-rdel]").forEach((b) => {
+      b.onclick = () => showConfirmModal("삭제할까요?", () => {
+        safeSave("msp_reviews", lsGet("msp_reviews", []).filter((x) => x.id !== b.dataset.rdel));
+        renderReview();
+      });
+    });
+  }
+
+  // ---------- ⚙ 설정 ----------
+  function renderSettings() {
+    const wrap = document.getElementById("settingsContent");
+    const mode = lsGet("msp_mode", "student");
+    const activeTerm = lsGet("msp_term", "semester");
+    const editTerm = state.settingsTerm || activeTerm;
+    const vac = lsGet("msp_vacation", { start: "", end: "" });
+    const acads = lsGet("msp_academies", []).filter((a) => a.term === editTerm);
+    const letter = lsGet("msp_mom_letter", { text: "", date: "", read: false });
+
+    wrap.innerHTML = `
+      <div class="col-stack">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">모드 · 엄마의 한마디</h2>
+            <button type="button" class="mini-btn pink" id="btnModeSet">${mode === "guardian" ? "학생 모드로" : "보호자 모드로"}</button>
+          </div>
+          ${mode === "guardian" ? `
+            <div class="flex-between" style="margin-bottom:6px;">
+              <span class="card-sub">홈 화면 편지 작성</span>
+              ${letter.text ? `<span class="badge ${letter.read ? "badge-mint" : "badge-warn"}">${letter.read ? "읽음" : "안 읽음"}</span>` : ""}
+            </div>
+            <textarea class="form-control" id="setMomIn" placeholder="예: 오늘도 우리 딸 응원해♡">${esc(letter.text || "")}</textarea>
+            <div class="flex-between" style="gap:8px; margin-top:8px;">
+              ${letter.text ? `<button type="button" class="btn-secondary" id="btnMomDel">삭제</button>` : ""}
+              <button type="button" class="btn-primary" style="flex:1;" id="btnMomSave">저장하기</button>
+            </div>
+          ` : `<div class="card-sub">보호자 모드에서 '엄마의 한마디'를 작성할 수 있어요.</div>`}
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">학원 시간표 · 방학</h2>
+            <button type="button" class="mini-btn pink" id="btnApplyTerm">적용: ${activeTerm === "vacation" ? "방학" : "학기 중"}</button>
+          </div>
+          <div class="pill-tabs">
+            <button type="button" class="pill-tab ${editTerm === "semester" ? "active" : ""}" data-eterm="semester">학기 중</button>
+            <button type="button" class="pill-tab ${editTerm === "vacation" ? "active" : ""}" data-eterm="vacation">방학</button>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label">방학 시작</label><input type="date" class="form-control" id="vacStart" value="${esc(vac.start || "")}"></div>
+            <div class="form-group"><label class="form-label">방학 종료</label><input type="date" class="form-control" id="vacEnd" value="${esc(vac.end || "")}"></div>
+          </div>
+          <button type="button" class="btn-secondary" style="width:100%; margin-bottom:10px;" id="btnSaveVac">방학 기간 저장</button>
+          <div class="flex-between" style="margin-bottom:6px;">
+            <strong style="font-size:13px;">${editTerm === "vacation" ? "방학" : "학기 중"} 학원 목록</strong>
+            <button type="button" class="mini-btn pink" id="btnAddAcad">+ 학원 추가</button>
+          </div>
+          ${acads.map((a) => `
+            <div class="simple-row">
+              <div><strong>${esc(a.name)}</strong><div class="card-sub">${(a.days || []).map((d) => { const dt = getTimeForDay(a, d); return `${WEEKDAYS[d]}(${dt.startTime}~${dt.endTime})`; }).join(" · ")}</div></div>
+              <div class="flex-wrap"><button type="button" class="mini-btn" data-eacad="${esc(a.id)}">수정</button><button type="button" class="mini-btn danger" data-dacad="${esc(a.id)}">삭제</button></div>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:8px;">데이터 백업 · 복원</h2>
+          <div class="flex-between" style="gap:8px;">
+            <button type="button" class="btn-secondary" style="flex:1;" id="btnExp">백업 저장</button>
+            <label class="btn-secondary" style="flex:1; text-align:center; cursor:pointer;">백업 불러오기<input type="file" accept="application/json" id="inpImp" style="display:none;"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">잠금 · 실시간 동기화</h2>
+            <button type="button" class="mini-btn" id="btnSyncNow">지금 동기화</button>
+          </div>
+          <div class="card-sub" id="syncStatusText">실시간 동기화 준비 중…</div>
+          <button type="button" class="btn-secondary" style="width:100%; margin-top:10px;" id="btnLockApp">🔒 잠그기</button>
+        </div>
+      </div>`;
+
+    wrap.querySelector("#btnModeSet").onclick = toggleMode;
+    if (mode === "guardian") {
+      wrap.querySelector("#btnMomSave").onclick = () => {
+        const text = wrap.querySelector("#setMomIn").value.trim();
+        if (!text) return;
+        if (safeSave("msp_mom_letter", { text, date: TODAY_KEY, read: false })) renderSettings();
+      };
+      const del = wrap.querySelector("#btnMomDel");
+      if (del) del.onclick = () => { if (safeSave("msp_mom_letter", { text: "", date: "", read: false })) renderSettings(); };
+    }
+    wrap.querySelector("#btnApplyTerm").onclick = () => { safeSave("msp_term", activeTerm === "vacation" ? "semester" : "vacation"); renderAll(); };
+    wrap.querySelectorAll("[data-eterm]").forEach((b) => {
+      b.onclick = () => { state.settingsTerm = b.dataset.eterm; sessionStorage.setItem("msp_settings_term", state.settingsTerm); renderSettings(); };
+    });
+    wrap.querySelector("#btnSaveVac").onclick = () => safeSave("msp_vacation", { start: wrap.querySelector("#vacStart").value, end: wrap.querySelector("#vacEnd").value });
+    wrap.querySelector("#btnAddAcad").onclick = () => openAcadEditModal(null, editTerm);
+    wrap.querySelectorAll("[data-eacad]").forEach((b) => { b.onclick = () => openAcadEditModal(lsGet("msp_academies", []).find((a) => a.id === b.dataset.eacad), editTerm); });
+    wrap.querySelectorAll("[data-dacad]").forEach((b) => {
+      b.onclick = () => showConfirmModal("삭제할까요?", () => { safeSave("msp_academies", lsGet("msp_academies", []).filter((a) => a.id !== b.dataset.dacad)); renderSettings(); });
+    });
+    wrap.querySelector("#btnExp").onclick = () => {
+      const dump = {};
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("msp_")) dump[k] = localStorage.getItem(k); }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a"); a.href = url; a.download = `my-study-planner-${TODAY_KEY}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    };
+    wrap.querySelector("#inpImp").onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          Object.keys(data).forEach((k) => { if (k.startsWith("msp_")) localStorage.setItem(k, data[k]); });
+          showToast("저장되었습니다"); renderAll();
+        } catch (err) { showToast("백업 파일을 읽을 수 없어요."); }
+      };
+      r.readAsText(f);
+    };
+
+    wrap.querySelector("#btnLockApp").onclick = () => {
+      if (window.MSP_SYNC && typeof window.MSP_SYNC.lock === "function") window.MSP_SYNC.lock();
+      else { localStorage.removeItem("mspweb_unlocked"); location.reload(); }
+    };
+    wrap.querySelector("#btnSyncNow").onclick = () => {
+      if (window.MSP_SYNC && typeof window.MSP_SYNC.syncNow === "function") window.MSP_SYNC.syncNow(true);
+    };
+    if (window.MSP_SYNC && typeof window.MSP_SYNC.updateStatusUI === "function") window.MSP_SYNC.updateStatusUI();
+  }
+
+  function openAcadEditModal(existing, term) {
+    const days = existing ? (existing.days || []) : [1, 3, 5];
+    const dayTimes = existing && existing.dayTimes ? { ...existing.dayTimes } : {};
+    function buildRows(sel) {
+      return sel.map((d) => {
+        const dt = dayTimes[d] || { startTime: existing ? (existing.startTime || "16:00") : "16:00", endTime: existing ? (existing.endTime || "18:00") : "18:00", departTime: existing ? (existing.departTime || "") : "", returnTime: existing ? (existing.returnTime || "") : "" };
+        return `
+          <div class="card-soft" style="margin-bottom:6px;" data-dt-day="${d}">
+            <div style="font-weight:700; font-size:12.5px; color:var(--pink-deep); margin-bottom:4px;">${WEEKDAYS[d]}요일</div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label">시작</label><input type="time" class="form-control dt-start" value="${esc(dt.startTime)}"></div>
+              <div class="form-group"><label class="form-label">종료</label><input type="time" class="form-control dt-end" value="${esc(dt.endTime)}"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label">출발</label><input type="time" class="form-control dt-dep" value="${esc(dt.departTime)}"></div>
+              <div class="form-group"><label class="form-label">귀가</label><input type="time" class="form-control dt-ret" value="${esc(dt.returnTime)}"></div>
+            </div>
+          </div>`;
+      }).join("");
+    }
+    openModal(existing ? "학원 수정" : "학원 추가", `
+      <div class="form-group"><label class="form-label">학원명</label><input type="text" class="form-control" id="acName" value="${esc(existing ? existing.name : "")}"></div>
+      <div class="form-group"><label class="form-label">요일</label><div class="flex-wrap">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="badge" style="cursor:pointer;"><input type="checkbox" class="ac-chk" value="${d}" ${days.includes(d) ? "checked" : ""}> ${WEEKDAYS[d]}</label>`).join("")}</div></div>
+      <div id="dtWrap">${buildRows(days)}</div>
+      <button type="button" class="btn-primary" style="width:100%;" id="acSave">저장하기</button>
+    `, (body) => {
+      body.querySelectorAll(".ac-chk").forEach((c) => {
+        c.onchange = () => {
+          body.querySelectorAll("[data-dt-day]").forEach((row) => {
+            dayTimes[Number(row.dataset.dtDay)] = { startTime: row.querySelector(".dt-start").value, endTime: row.querySelector(".dt-end").value, departTime: row.querySelector(".dt-dep").value, returnTime: row.querySelector(".dt-ret").value };
+          });
+          body.querySelector("#dtWrap").innerHTML = buildRows(Array.from(body.querySelectorAll(".ac-chk:checked")).map((x) => Number(x.value)));
+        };
+      });
+      body.querySelector("#acSave").onclick = () => {
+        const name = body.querySelector("#acName").value.trim();
+        if (!name) return;
+        const picked = Array.from(body.querySelectorAll(".ac-chk:checked")).map((x) => Number(x.value));
+        const finalDT = {};
+        body.querySelectorAll("[data-dt-day]").forEach((row) => {
+          finalDT[Number(row.dataset.dtDay)] = { startTime: row.querySelector(".dt-start").value, endTime: row.querySelector(".dt-end").value, departTime: row.querySelector(".dt-dep").value, returnTime: row.querySelector(".dt-ret").value };
+        });
+        const f = picked.length && finalDT[picked[0]] ? finalDT[picked[0]] : { startTime: "", endTime: "", departTime: "", returnTime: "" };
+        const all = lsGet("msp_academies", []);
+        const item = { ...(existing || {}), id: existing ? existing.id : uid("acad"), name, days: picked, dayTimes: finalDT, ...f, repeat: true, term: existing ? existing.term : term, exceptions: existing ? (existing.exceptions || {}) : {} };
+        if (existing) { const i = all.findIndex((x) => x.id === existing.id); if (i !== -1) all[i] = item; }
+        else all.push(item);
+        if (safeSave("msp_academies", all)) { closeModal(); renderHeader(); renderSettings(); }
+      };
+    });
+  }
+
+  function toggleMode() {
+    const next = lsGet("msp_mode", "student") === "student" ? "guardian" : "student";
+    safeSave("msp_mode", next, true);
+    renderAll();
+    showToast(next === "guardian" ? "보호자 모드" : "학생 모드");
+  }
+
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    sessionStorage.setItem("msp_active_tab", tabName);
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    document.getElementById("tab-" + tabName).classList.add("active");
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    renderHeader();
+    if (tabName === "today") renderToday();
+    else if (tabName === "planner") renderPlanner();
+    else if (tabName === "books") renderBooks();
+    else if (tabName === "review") renderReview();
+    else if (tabName === "settings") renderSettings();
+  }
+
+  function renderAll() {
+    renderHeader();
+    switchTab(state.activeTab);
+  }
+
+  function bindGlobalEvents() {
+    document.getElementById("modalCloseBtn").onclick = closeModal;
+    document.getElementById("modalBackdrop").onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
+    document.getElementById("headerModeBtn").onclick = toggleMode;
+    document.getElementById("headerTermBtn").onclick = () => {
+      safeSave("msp_term", lsGet("msp_term", "semester") === "vacation" ? "semester" : "vacation", true);
+      renderAll();
+    };
+    document.getElementById("headerSettingsBtn").onclick = () => switchTab("settings");
+    document.getElementById("btnAddTodayTask").onclick = openAddTodayTaskModal;
+    document.getElementById("btnToggleDoneList").onclick = () => { state.doneCollapsed = !state.doneCollapsed; renderToday(); };
+    document.getElementById("momLetterReadBtn").onclick = () => {
+      const l = lsGet("msp_mom_letter", { text: "", date: "", read: false });
+      if (!l.text) return;
+      l.read = true;
+      safeSave("msp_mom_letter", l, true);
+      renderToday();
+      showToast("엄마의 한마디를 확인했어요 ♡");
+    };
+    document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+    document.getElementById("tab-today").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (btn) handleTaskAction(btn.dataset.action, btn.dataset.id);
+    });
+    document.querySelectorAll("#plannerSubTabs .pill-tab").forEach((b) => {
+      b.onclick = () => { state.plannerView = b.dataset.pview; sessionStorage.setItem("msp_planner_view", state.plannerView); renderPlanner(); };
+    });
+    document.querySelectorAll("#bookSubTabs .pill-tab").forEach((b) => {
+      b.onclick = () => { state.bookView = b.dataset.bookview; sessionStorage.setItem("msp_book_view", state.bookView); renderBooks(); };
+    });
+  }
+
+  window.MSP = {
+    renderAll: renderAll,
+    switchTab: switchTab,
+    showToast: showToast
+  };
+
+  seedIfNeeded();
+  bindGlobalEvents();
+  renderAll();
+})();

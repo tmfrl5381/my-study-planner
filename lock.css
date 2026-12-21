@@ -1,0 +1,197 @@
+/* My Study Planner – PIN lock overlay & sync indicator (web app additions) */
+
+html.msp-locked,
+html.msp-locked body {
+  overflow: hidden;
+}
+html.msp-locked .app-shell,
+html.msp-locked .cheer-toast,
+html.msp-locked .modal-backdrop {
+  display: none !important;
+}
+
+/* ---------- Sync indicator (header) ---------- */
+.sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  display: inline-block;
+  flex-shrink: 0;
+  margin: 0 3px 0 2px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+  transition: background 0.2s ease;
+}
+.sync-dot.synced { background: #7BBF94; }
+.sync-dot.syncing { background: #E3C25F; }
+.sync-dot.error { background: #D98383; }
+.sync-dot.offline { background: #B9A9AD; }
+
+/* ---------- PIN Lock overlay ---------- */
+.lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 18% 12%, rgba(253, 236, 239, 0.95) 0%, rgba(253, 236, 239, 0) 46%),
+    radial-gradient(circle at 86% 88%, rgba(255, 241, 230, 0.9) 0%, rgba(255, 241, 230, 0) 48%),
+    var(--bg-ivory);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+html.msp-locked .lock-overlay { display: flex; }
+
+.lock-card {
+  width: 100%;
+  max-width: 336px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  padding: 26px 22px 24px;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(181, 98, 121, 0.12);
+  position: relative;
+}
+.lock-card.shake { animation: lockShake 0.36s ease; }
+@keyframes lockShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+.lock-ribbon {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 10px;
+  border-radius: 15px;
+  background: var(--pink-light);
+  border: 1px solid var(--pink-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+}
+.lock-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.lock-sub {
+  margin: 6px 0 16px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.lock-stage[hidden] { display: none; }
+
+/* dots */
+.lock-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 4px 0 20px;
+}
+.lock-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid var(--pink-soft);
+  background: var(--surface-soft);
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.lock-dot.filled {
+  background: var(--pink-dusty);
+  border-color: var(--pink-deep);
+  transform: scale(1.08);
+}
+
+/* keypad */
+.lock-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 252px;
+  margin: 0 auto;
+}
+.lock-key {
+  height: 58px;
+  border-radius: 18px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 0.1s ease, transform 0.08s ease;
+}
+.lock-key:active,
+.lock-key.pressed {
+  background: var(--pink-light);
+  border-color: var(--pink-dusty);
+  transform: scale(0.96);
+}
+.lock-key-fn {
+  font-size: 17px;
+  color: var(--ink-muted);
+  background: var(--surface);
+}
+.lock-key-spacer { display: block; }
+
+.lock-msg {
+  min-height: 18px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #B85A5A;
+  font-weight: 600;
+}
+
+/* loading stage */
+.lock-spinner {
+  width: 34px;
+  height: 34px;
+  margin: 14px auto 14px;
+  border-radius: 50%;
+  border: 3px solid var(--pink-light);
+  border-top-color: var(--pink-dusty);
+  animation: lockSpin 0.9s linear infinite;
+}
+@keyframes lockSpin { to { transform: rotate(360deg); } }
+.lock-load-text {
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.55;
+  padding: 0 6px;
+}
+.lock-retry {
+  margin-top: 16px;
+  width: 100%;
+}
+.lock-retry[hidden] { display: none; }
+
+.lock-foot {
+  margin-top: 18px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  letter-spacing: 0.01em;
+}
+
+@media (max-height: 620px) {
+  .lock-card { padding: 18px 18px 18px; }
+  .lock-key { height: 50px; }
+  .lock-dots { margin-bottom: 14px; }
+  .lock-foot { margin-top: 10px; }
+}
