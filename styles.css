@@ -154,6 +154,11 @@ a { color: var(--pink-deep); text-decoration: none; }
 .cards-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 @media (min-width: 720px) {
   .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards-grid.visit-grid > .card:last-child:nth-child(odd) { grid-column: span 2; }
+}
+@media (min-width: 980px) {
+  .cards-grid.visit-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cards-grid.visit-grid > .card:last-child:nth-child(odd) { grid-column: auto; }
 }
 
 /* Cards & Thin Dividers */
@@ -344,6 +349,21 @@ a { color: var(--pink-deep); text-decoration: none; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.essay-line {
+  position: relative;
+  padding-left: 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.essay-line::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  color: var(--ink-soft);
 }
 
 .more-btn {

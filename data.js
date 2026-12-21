@@ -197,15 +197,13 @@ const DEFAULT_ACADEMIES = [
   { id: "acad_math", name: "수학학원", days: [1, 3, 5], startTime: "16:00", endTime: "18:00", departTime: "15:40", returnTime: "18:20", repeat: true, supplies: "수학 교재, 필기구", memo: "월·수·금 수업 후 다음 수업 전까지 숙제 마무리", term: "semester", exceptions: {} },
   { id: "acad_eng", name: "영어학원", days: [2, 4], startTime: "16:00", endTime: "17:50", departTime: "15:40", returnTime: "18:10", repeat: true, supplies: "단어장, 영어 교재", memo: "화·목 단어 시험 / 온라인 앱 숙제는 일요일까지", term: "semester", exceptions: {} },
   { id: "acad_essay", name: "독서논술", days: [5], startTime: "18:20", endTime: "19:50", departTime: "18:05", returnTime: "20:05", repeat: true, supplies: "지정 도서, 논술 교재", memo: "매주 금요일 수업 (안내문에 따라 준비물 변동)", term: "semester", exceptions: {} },
-  { id: "acad_vkor", name: "방문학습 국어", days: [4], startTime: "19:00", endTime: "19:30", departTime: "", returnTime: "", repeat: true, supplies: "주간 국어 학습지", memo: "매주 목요일 방문 수업 (금~다음 목 주기)", term: "semester", exceptions: {} },
-  { id: "acad_vmath", name: "방문학습 수학 연산", days: [4], startTime: "19:30", endTime: "20:00", departTime: "", returnTime: "", repeat: true, supplies: "주간 연산 학습지", memo: "매주 목요일 방문 수업 (금~다음 목 주기)", term: "semester", exceptions: {} },
+  { id: "acad_vkor", name: "눈높이 (국어/수학/써밋과학)", days: [4], startTime: "16:20", endTime: "16:50", departTime: "", returnTime: "", repeat: true, supplies: "국어·수학·과학 학습지", memo: "매주 목요일 방문 수업 (금~다음 목 주기)", term: "semester", exceptions: {} },
   { id: "acad_jump", name: "줄넘기", days: [1, 3], startTime: "18:20", endTime: "19:10", departTime: "18:05", returnTime: "19:25", repeat: true, supplies: "줄넘기, 운동화, 물통", memo: "", term: "semester", exceptions: {} },
   // 방학 시간표 기본 틀 (같은 6개 항목, 시간만 오전/여유 있게 조정 가능)
   { id: "vac_math", name: "수학학원", days: [1, 3, 5], startTime: "10:00", endTime: "12:00", departTime: "09:40", returnTime: "12:20", repeat: true, supplies: "수학 교재, 필기구", memo: "방학 시간표", term: "vacation", exceptions: {} },
   { id: "vac_eng", name: "영어학원", days: [2, 4], startTime: "10:00", endTime: "11:50", departTime: "09:40", returnTime: "12:10", repeat: true, supplies: "단어장, 영어 교재", memo: "방학 시간표", term: "vacation", exceptions: {} },
   { id: "vac_essay", name: "독서논술", days: [5], startTime: "14:00", endTime: "15:30", departTime: "13:45", returnTime: "15:45", repeat: true, supplies: "지정 도서, 논술 교재", memo: "방학 시간표", term: "vacation", exceptions: {} },
-  { id: "vac_vkor", name: "방문학습 국어", days: [4], startTime: "16:00", endTime: "16:30", departTime: "", returnTime: "", repeat: true, supplies: "주간 국어 학습지", memo: "방학 시간표", term: "vacation", exceptions: {} },
-  { id: "vac_vmath", name: "방문학습 수학 연산", days: [4], startTime: "16:30", endTime: "17:00", departTime: "", returnTime: "", repeat: true, supplies: "주간 연산 학습지", memo: "방학 시간표", term: "vacation", exceptions: {} },
+  { id: "vac_vkor", name: "눈높이 (국어/수학/써밋과학)", days: [4], startTime: "16:20", endTime: "16:50", departTime: "", returnTime: "", repeat: true, supplies: "국어·수학·과학 학습지", memo: "방학 시간표", term: "vacation", exceptions: {} },
   { id: "vac_jump", name: "줄넘기", days: [1, 3], startTime: "16:00", endTime: "16:50", departTime: "15:45", returnTime: "17:05", repeat: true, supplies: "줄넘기, 운동화, 물통", memo: "방학 시간표", term: "vacation", exceptions: {} }
 ];
 

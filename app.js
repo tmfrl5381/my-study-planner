@@ -246,6 +246,7 @@
     safeSave("msp_eng_hw", { onlineWeekStart: week.start, onlineDue: week.end, online: [], paper: [], grammar: [], other: [] }, true);
     safeSave("msp_visit_kor", { cycleStart: visitCycle.start, dueDate: visitCycle.due, total: 0, done: 0, todayDone: 0, todayDate: todayKey, unit: "장" }, true);
     safeSave("msp_visit_math", { cycleStart: visitCycle.start, dueDate: visitCycle.due, total: 0, done: 0, todayDone: 0, todayDate: todayKey, unit: "장" }, true);
+    safeSave("msp_visit_sci", { cycleStart: visitCycle.start, dueDate: visitCycle.due, total: 0, done: 0, todayDone: 0, todayDate: todayKey, unit: "장" }, true);
     safeSave("msp_essay_notices", [], true);
     safeSave("msp_workbooks", DEFAULT_WORKBOOKS, true);
     safeSave("msp_reading", [], true);
@@ -338,7 +339,8 @@
 
     const vKor = lsGet("msp_visit_kor", { total: 0, done: 0 });
     const vMath = lsGet("msp_visit_math", { total: 0, done: 0 });
-    const visitHasRemaining = (vKor.total > 0 && vKor.done < vKor.total) || (vMath.total > 0 && vMath.done < vMath.total);
+    const vSci = lsGet("msp_visit_sci", { total: 0, done: 0 });
+    const visitHasRemaining = (vKor.total > 0 && vKor.done < vKor.total) || (vMath.total > 0 && vMath.done < vMath.total) || (vSci.total > 0 && vSci.done < vSci.total);
 
     const items = [];
     dayPlan.forEach((p, idx) => {
@@ -591,6 +593,9 @@
       item.done = !item.done;
       item.doneAt = item.done ? new Date().toISOString() : "";
       syncWorkbookForTask(item, item.done);
+      syncEssayDoneFromDayItem(item);
+      syncMathHwFromDayItem(item);
+      syncEngHwFromDayItem(item);
       safeSave("msp_day_" + TODAY_KEY, dayData, true);
       renderToday();
       if (item.done) {
@@ -776,6 +781,9 @@
         it.done = !it.done;
         it.doneAt = it.done ? new Date().toISOString() : "";
         syncWorkbookForTask(it, it.done);
+        syncEssayDoneFromDayItem(it);
+        syncMathHwFromDayItem(it);
+        syncEngHwFromDayItem(it);
         safeSave("msp_day_" + dk, dd, true);
         renderWeeklyMatrix();
         if (it.done) showRandomCheerToast();
@@ -990,7 +998,14 @@
       b.onclick = () => {
         const all = lsGet("msp_math_hw", []);
         const t = all.find((x) => x.id === b.dataset.mathToggle);
-        if (t) { t.status = t.status === "완료" ? "진행 중" : "완료"; safeSave("msp_math_hw", all, true); renderMathHw(wrap); if (t.status === "완료") showRandomCheerToast(); }
+        if (t) {
+          t.status = t.status === "완료" ? "진행 중" : "완료";
+          if (safeSave("msp_math_hw", all, true)) {
+            syncMathHwToDays(t, false);
+            renderMathHw(wrap);
+            if (t.status === "완료") showRandomCheerToast();
+          }
+        }
       };
     });
     wrap.querySelectorAll("[data-math-edit]").forEach((b) => {
@@ -998,7 +1013,9 @@
     });
     wrap.querySelectorAll("[data-math-del]").forEach((b) => {
       b.onclick = () => showConfirmModal("이 숙제를 삭제할까요?", () => {
-        safeSave("msp_math_hw", lsGet("msp_math_hw", []).filter((x) => x.id !== b.dataset.mathDel));
+        const id = b.dataset.mathDel;
+        safeSave("msp_math_hw", lsGet("msp_math_hw", []).filter((x) => x.id !== id));
+        removeLinkedDayItems("linkedMathId", id);
         renderMathHw(wrap);
       });
     });
@@ -1047,7 +1064,12 @@
         const item = { id: existing ? existing.id : uid("mhw"), content, books, book: books.map((b) => b.book).join(", "), pages: books.map((b) => b.pages).join(", "), dueDate: body.querySelector("#mDue").value || defDue, status: body.querySelector("#mStatus").value, question: body.querySelector("#mQuestion").value.trim() };
         if (existing) { const i = all.findIndex((x) => x.id === existing.id); if (i !== -1) all[i] = item; }
         else all.unshift(item);
-        if (safeSave("msp_math_hw", all)) { closeModal(); if (onDone) onDone(); }
+        if (safeSave("msp_math_hw", all)) {
+          closeModal();
+          if (existing) syncMathHwToDays(item, true);
+          else addMathHwToToday(item);
+          if (onDone) onDone();
+        }
       };
     });
   }
@@ -1081,34 +1103,48 @@
         }).join("")}
       </div>`;
     wrap.querySelectorAll("[data-eadd]").forEach((b) => {
+      const secKey = b.dataset.eadd;
       b.onclick = () => openModal("영어 숙제 등록", `
         <div class="form-group"><label class="form-label">과제 내용</label><input type="text" class="form-control" id="etTitle"></div>
-        <div class="form-group"><label class="form-label">마감일</label><input type="date" class="form-control" id="etDue" value="${b.dataset.eadd === "online" ? eng.onlineDue : addDays(TODAY_KEY, 2)}"></div>
+        <div class="form-group"><label class="form-label">마감일</label><input type="date" class="form-control" id="etDue" value="${secKey === "online" ? eng.onlineDue : addDays(TODAY_KEY, 2)}"></div>
         <button type="button" class="btn-primary" style="width:100%;" id="etSave">저장</button>
       `, (body) => {
         body.querySelector("#etSave").onclick = () => {
           const t = body.querySelector("#etTitle").value.trim();
           if (!t) return;
-          eng[b.dataset.eadd].unshift({ id: uid("ehw"), title: t, dueDate: body.querySelector("#etDue").value, done: false });
-          if (safeSave("msp_eng_hw", eng)) { closeModal(); renderEnglishHw(wrap); }
+          const targetKey = secKey === "online" ? "online" : "paper";
+          if (!Array.isArray(eng[targetKey])) eng[targetKey] = [];
+          const item = { id: uid("ehw"), title: t, dueDate: body.querySelector("#etDue").value, done: false };
+          eng[targetKey].unshift(item);
+          if (safeSave("msp_eng_hw", eng)) {
+            closeModal();
+            addEngHwToToday(item, targetKey);
+            renderEnglishHw(wrap);
+          }
         };
       });
     });
     wrap.querySelectorAll("[data-etog]").forEach((b) => {
       b.onclick = () => {
+        let toggled = null;
         ["online", "paper", "grammar", "other"].forEach((k) => {
           const t = (eng[k] || []).find((x) => x.id === b.dataset.etog);
-          if (t) t.done = !t.done;
+          if (t) { t.done = !t.done; toggled = t; }
         });
-        safeSave("msp_eng_hw", eng, true);
-        renderEnglishHw(wrap);
+        if (safeSave("msp_eng_hw", eng, true)) {
+          if (toggled) syncEngHwDoneToDays(toggled);
+          renderEnglishHw(wrap);
+        }
       };
     });
     wrap.querySelectorAll("[data-edel]").forEach((b) => {
       b.onclick = () => showConfirmModal("삭제할까요?", () => {
-        ["online", "paper", "grammar", "other"].forEach((k) => { eng[k] = (eng[k] || []).filter((x) => x.id !== b.dataset.edel); });
-        safeSave("msp_eng_hw", eng);
-        renderEnglishHw(wrap);
+        const id = b.dataset.edel;
+        ["online", "paper", "grammar", "other"].forEach((k) => { eng[k] = (eng[k] || []).filter((x) => x.id !== id); });
+        if (safeSave("msp_eng_hw", eng)) {
+          removeLinkedDayItems("linkedEngId", id);
+          renderEnglishHw(wrap);
+        }
       });
     });
   }
@@ -1116,10 +1152,20 @@
   function renderVisitHw(wrap) {
     const cycle = getVisitCycle(TODAY_KEY);
     const vkorAcad = getAcademyByRole("vkor");
-    const korName = (vkorAcad && vkorAcad.name && vkorAcad.name.includes("눈높이")) ? "눈높이 국어" : getAcademyName("vkor", "방문학습 국어");
-    const mathName = korName.includes("눈높이") ? "눈높이 수학" : "방문학습 수학 연산";
-    const kor = lsGet("msp_visit_kor", { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, todayDone: 0, todayDate: TODAY_KEY, unit: "장" });
-    const math = lsGet("msp_visit_math", { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, todayDone: 0, todayDate: TODAY_KEY, unit: "장" });
+    const isVisit = !!(vkorAcad && vkorAcad.name && vkorAcad.name.includes("눈높이"));
+    const korName = isVisit ? "눈높이 국어" : getAcademyName("vkor", "방문학습 국어");
+    const mathName = isVisit ? "눈높이 수학" : "방문학습 수학 연산";
+    const sciName = isVisit ? "눈높이 써밋과학" : "방문학습 과학";
+    const labels = { msp_visit_kor: korName, msp_visit_math: mathName, msp_visit_sci: sciName };
+
+    function visitData(key) {
+      const base = { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, todayDone: 0, todayDate: TODAY_KEY, unit: "장" };
+      const saved = lsGet(key, null);
+      return (saved && typeof saved === "object") ? { ...base, ...saved } : base;
+    }
+    const kor = visitData("msp_visit_kor");
+    const math = visitData("msp_visit_math");
+    const sci = visitData("msp_visit_sci");
 
     function card(key, label, d) {
       const has = d.total > 0;
@@ -1137,11 +1183,11 @@
           `}
         </div>`;
     }
-    wrap.innerHTML = `<div class="cards-grid">${card("msp_visit_kor", korName, kor)}${card("msp_visit_math", mathName, math)}</div>`;
+    wrap.innerHTML = `<div class="cards-grid visit-grid">${card("msp_visit_kor", korName, kor)}${card("msp_visit_math", mathName, math)}${card("msp_visit_sci", sciName, sci)}</div>`;
     wrap.querySelectorAll("[data-vstep]").forEach((b) => {
       b.onclick = () => {
         const [k, delta] = b.dataset.vstep.split(":");
-        const d = lsGet(k, { total: 0, done: 0, unit: "장" });
+        const d = visitData(k);
         d.done = Math.max(0, Math.min(d.total, d.done + Number(delta)));
         safeSave(k, d, true);
         renderVisitHw(wrap);
@@ -1151,8 +1197,8 @@
     wrap.querySelectorAll("[data-vedit]").forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.vedit;
-        const d = lsGet(k, { cycleStart: cycle.start, dueDate: cycle.due, total: 0, done: 0, unit: "장" });
-        openModal("방문학습 분량 입력", `
+        const d = visitData(k);
+        openModal(`${labels[k] || "방문학습"} 분량 입력`, `
           <div class="form-row">
             <div class="form-group"><label class="form-label">이번 주 전체</label><input type="number" class="form-control" id="vt" value="${d.total || ""}" min="0"></div>
             <div class="form-group"><label class="form-label">단위</label><select class="form-control" id="vu">${["장", "페이지", "권", "세트"].map((u) => `<option value="${u}" ${d.unit === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
@@ -1171,17 +1217,286 @@
     });
   }
 
+  function stripNoticeLead(s) {
+    let i = 0;
+    while (i < s.length) {
+      const c = s.charCodeAt(i);
+      const skip = c <= 0x20 || c === 0x3000 ||
+        (c >= 0x200B && c <= 0x200D) || c === 0xFE0E || c === 0xFE0F || c === 0x20E3 ||
+        (c >= 0x2190 && c <= 0x2BFF) || (c >= 0x2600 && c <= 0x27BF) ||
+        (c >= 0xD800 && c <= 0xDBFF) || (c >= 0xDC00 && c <= 0xDFFF);
+      if (!skip) break;
+      i++;
+    }
+    return s.slice(i).trim();
+  }
+
+  function noticeSectionOf(s) {
+    const t = s.replace(/[\s:：]+$/g, "").trim();
+    if (/^(숙제|과제)(\s*(안내|내용|목록))?$/.test(t)) return "hw";
+    if (/^(준비|준비물|준비물\s*목록|수업\s*준비|준비\s*사항)$/.test(t)) return "sup";
+    if (/^(교재\s*안내|안내|안내\s*사항|공지|공지\s*사항|알림|참고|참고\s*사항|기타\s*안내)$/.test(t)) return "notes";
+    if (/^(늘\s*)?(감사합니다|고맙습니다|감사해요|수고하셨습니다|수고하세요|좋은\s*하루)/.test(t) && t.length <= 20) return "end";
+    return "";
+  }
+
   function parseEssayNotice(raw) {
-    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const res = { topic: lines[0] || "", homeworks: [], supplies: [] };
+    const lines = String(raw || "").split(/\r?\n/).map((l) => l.replace(/\u00A0/g, " ").trim()).filter(Boolean);
+    const res = { topic: "", schedule: "", homeworks: [], supplies: [], notes: [] };
+    const headerLines = [];
     let sec = "";
-    lines.slice(1).forEach((l) => {
-      if (/^숙제/.test(l)) { sec = "hw"; return; }
-      if (/^준비물/.test(l)) { sec = "sup"; return; }
-      if (sec === "hw") res.homeworks.push({ id: uid("eh"), text: l, done: false });
-      else if (sec === "sup") res.supplies.push({ id: uid("es"), text: l, done: false });
+    let started = false;
+
+    function pushItem(secName, text) {
+      const t = text.trim();
+      if (!t) return;
+      const isNew = /^(?:[-•·*※▶▷◆◇★☆]+|\d+\s*[.)])\s*/.test(t);
+      const cleaned = t.replace(/^(?:[-•·*※▶▷◆◇★☆]+|\d+\s*[.)])\s*/, "").trim();
+      if (!cleaned) return;
+      if (secName === "hw") {
+        res.homeworks.push({ id: uid("eh"), text: cleaned, done: false });
+      } else if (secName === "sup") {
+        if (!isNew && res.supplies.length) res.supplies[res.supplies.length - 1].text += " " + cleaned;
+        else res.supplies.push({ id: uid("es"), text: cleaned, done: false });
+      } else if (secName === "notes") {
+        if (!isNew && res.notes.length) res.notes[res.notes.length - 1].text += " " + cleaned;
+        else res.notes.push({ id: uid("en"), text: cleaned });
+      }
+    }
+
+    lines.forEach((rawLine) => {
+      const s = stripNoticeLead(rawLine);
+      if (!s) return;
+      const secName = noticeSectionOf(s);
+      if (secName) {
+        sec = secName === "end" ? "" : secName;
+        started = true;
+        return;
+      }
+      const inline = s.match(/^(숙제|과제|준비물|준비|교재\s*안내|안내\s*사항|공지\s*사항|공지|안내|알림)\s*[:：]\s*(.+)$/);
+      if (inline) {
+        const w = inline[1];
+        sec = /^(숙제|과제)$/.test(w) ? "hw" : /^(준비물|준비)$/.test(w) ? "sup" : "notes";
+        started = true;
+        pushItem(sec, inline[2]);
+        return;
+      }
+      if (sec) { pushItem(sec, s); return; }
+      if (!started) headerLines.push(s);
     });
+
+    const firstHeader = headerLines[0] || "";
+    const genericHeader = /^\[.*(알림톡|안내|공지|알림).*\]$/.test(firstHeader);
+    const candidates = genericHeader ? headerLines.slice(1) : headerLines.slice();
+    const schedRe = /(오전|오후)\s*\d{1,2}(:\d{2})?|\d{1,2}:\d{2}|(내일|오늘|모레)\s*(\([월화수목금토일]\))?/;
+    const sessionRe = /차시|특강|수업|['‘’"“”]/;
+    let sessionLine = "";
+    let schedLine = "";
+    candidates.forEach((l) => {
+      if (!schedLine && schedRe.test(l)) { schedLine = l; return; }
+      if (!sessionLine && sessionRe.test(l) && !schedRe.test(l)) sessionLine = l;
+    });
+    let fallback = "";
+    if (firstHeader) {
+      fallback = firstHeader.replace(/^\[|\]$/g, "").replace(/\s*(수업\s*)?(알림톡|안내문?|공지)\s*$/, "").trim() || firstHeader;
+    }
+    res.topic = sessionLine || fallback || schedLine || "";
+    res.schedule = schedLine && schedLine !== res.topic ? schedLine : "";
+    if (!res.topic) res.topic = getAcademyName("essay", "한우리") + " 안내문";
     return res;
+  }
+
+  function getEssayDayKeys() {
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf("msp_day_") === 0) out.push(k);
+    }
+    return out;
+  }
+
+  // ---------- 학원 숙제 ↔ 오늘 탭 체크리스트 자동 연동 ----------
+  function mathHwBookSummary(h) {
+    const books = (Array.isArray(h.books) && h.books.length) ? h.books : ((h.book || h.pages) ? [{ book: h.book || "", pages: h.pages || "" }] : []);
+    return books.filter((b) => b && (b.book || b.pages)).map((b) => `${b.book || ""}${b.pages ? " " + b.pages : ""}`.trim()).join(", ");
+  }
+
+  function mathHwMemo(h) {
+    const bk = mathHwBookSummary(h);
+    return `${getAcademyName("math", "수학학원")} · 마감 ${h.dueDate || "-"}${bk ? " · " + bk : ""}`;
+  }
+
+  function engHwMemo(it) {
+    return `${getAcademyName("eng", "영어학원")} · 마감 ${it.dueDate || "-"}`;
+  }
+
+  function findLinkedDayItem(linkField, id) {
+    const keys = getEssayDayKeys();
+    for (let i = 0; i < keys.length; i++) {
+      const dd = lsGet(keys[i], null);
+      if (!dd || !Array.isArray(dd.items)) continue;
+      const found = dd.items.find((it) => it[linkField] === id);
+      if (found) return { key: keys[i], day: dd, item: found };
+    }
+    return null;
+  }
+
+  function addLinkedDayItem(linkField, id, fields) {
+    if (findLinkedDayItem(linkField, id)) return;
+    const dayKey = "msp_day_" + TODAY_KEY;
+    const dayData = ensureDayData(TODAY_KEY);
+    const entry = { id: uid("t"), optional: false, ...fields };
+    entry.doneAt = fields.done ? new Date().toISOString() : "";
+    entry[linkField] = id;
+    dayData.items.push(entry);
+    safeSave(dayKey, dayData, true);
+  }
+
+  function updateLinkedDayItem(linkField, id, patch) {
+    let count = 0;
+    getEssayDayKeys().forEach((k) => {
+      const dd = lsGet(k, null);
+      if (!dd || !Array.isArray(dd.items)) return;
+      let changed = false;
+      dd.items.forEach((it) => {
+        if (it[linkField] === id) {
+          Object.keys(patch).forEach((pk) => { it[pk] = patch[pk]; });
+          changed = true;
+          count++;
+        }
+      });
+      if (changed) safeSave(k, dd, true);
+    });
+    return count;
+  }
+
+  function removeLinkedDayItems(linkField, id) {
+    getEssayDayKeys().forEach((k) => {
+      const dd = lsGet(k, null);
+      if (!dd || !Array.isArray(dd.items)) return;
+      const before = dd.items.length;
+      dd.items = dd.items.filter((it) => it[linkField] !== id);
+      if (dd.items.length !== before) safeSave(k, dd, true);
+    });
+  }
+
+  function addMathHwToToday(h) {
+    addLinkedDayItem("linkedMathId", h.id, {
+      title: h.content || "수학 숙제",
+      subject: "수학",
+      bucket: "today",
+      done: h.status === "완료",
+      memo: mathHwMemo(h),
+      linkedType: "math_hw"
+    });
+  }
+
+  function syncMathHwToDays(h, withDetails) {
+    const patch = { done: h.status === "완료", doneAt: h.status === "완료" ? new Date().toISOString() : "" };
+    if (withDetails) { patch.title = h.content || "수학 숙제"; patch.memo = mathHwMemo(h); }
+    return updateLinkedDayItem("linkedMathId", h.id, patch);
+  }
+
+  function syncMathHwFromDayItem(item) {
+    if (!item || item.linkedMathId === undefined) return;
+    const all = lsGet("msp_math_hw", []);
+    const h = all.find((x) => x.id === item.linkedMathId);
+    if (!h) return;
+    const st = item.done ? "완료" : "진행 중";
+    if (h.status !== st) { h.status = st; safeSave("msp_math_hw", all, true); }
+  }
+
+  function addEngHwToToday(it, secKey) {
+    addLinkedDayItem("linkedEngId", it.id, {
+      title: it.title || "영어 숙제",
+      subject: "영어",
+      bucket: secKey === "online" ? "week" : "today",
+      done: !!it.done,
+      memo: engHwMemo(it),
+      linkedType: "eng_hw"
+    });
+  }
+
+  function syncEngHwDoneToDays(it) {
+    return updateLinkedDayItem("linkedEngId", it.id, { done: !!it.done, doneAt: it.done ? new Date().toISOString() : "" });
+  }
+
+  function syncEngHwFromDayItem(item) {
+    if (!item || item.linkedEngId === undefined) return;
+    const eng = lsGet("msp_eng_hw", { online: [], paper: [], grammar: [], other: [] });
+    let found = null;
+    ["online", "paper", "grammar", "other"].forEach((k) => {
+      const t = (eng[k] || []).find((x) => x.id === item.linkedEngId);
+      if (t) found = t;
+    });
+    if (!found) return;
+    const d = !!item.done;
+    if (!!found.done !== d) { found.done = d; safeSave("msp_eng_hw", eng, true); }
+  }
+
+  function syncEssayDoneToDays(noticeId, hwId, done) {
+    getEssayDayKeys().forEach((k) => {
+      const dd = lsGet(k, null);
+      if (!dd || !Array.isArray(dd.items)) return;
+      let changed = false;
+      dd.items.forEach((it) => {
+        if (it.linkedType === "essay" && it.linkedNoticeId === noticeId && it.linkedHwId === hwId) {
+          it.done = !!done;
+          it.doneAt = done ? new Date().toISOString() : "";
+          changed = true;
+        }
+      });
+      if (changed) safeSave(k, dd, true);
+    });
+  }
+
+  function removeEssayHwFromDays(noticeId) {
+    getEssayDayKeys().forEach((k) => {
+      const dd = lsGet(k, null);
+      if (!dd || !Array.isArray(dd.items)) return;
+      const before = dd.items.length;
+      dd.items = dd.items.filter((it) => !(it.linkedType === "essay" && it.linkedNoticeId === noticeId));
+      if (dd.items.length !== before) safeSave(k, dd, true);
+    });
+  }
+
+  function syncEssayDoneFromDayItem(item) {
+    if (!item || item.linkedType !== "essay" || !item.linkedNoticeId || !item.linkedHwId) return;
+    const all = lsGet("msp_essay_notices", []);
+    const n = all.find((x) => x.id === item.linkedNoticeId);
+    const h = n && (n.homeworks || []).find((x) => x.id === item.linkedHwId);
+    if (!h) return;
+    const d = !!item.done;
+    if (!!h.done !== d) {
+      h.done = d;
+      safeSave("msp_essay_notices", all, true);
+    }
+  }
+
+  function addEssayHwToToday(notice) {
+    const hws = (notice && notice.homeworks) || [];
+    if (!hws.length) return;
+    const dayData = ensureDayData(TODAY_KEY);
+    const essayName = getAcademyName("essay", "독서논술");
+    let added = false;
+    hws.forEach((h) => {
+      if (dayData.items.some((it) => it.linkedType === "essay" && it.linkedNoticeId === notice.id && it.linkedHwId === h.id)) return;
+      dayData.items.push({
+        id: uid("t"),
+        title: h.text,
+        subject: "독서논술",
+        bucket: "week",
+        optional: false,
+        done: !!h.done,
+        doneAt: h.done ? new Date().toISOString() : "",
+        memo: `${essayName} · ${notice.topic}`,
+        linkedType: "essay",
+        linkedNoticeId: notice.id,
+        linkedHwId: h.id
+      });
+      added = true;
+    });
+    if (added) safeSave("msp_day_" + TODAY_KEY, dayData, true);
   }
 
   function renderEssayHw(wrap) {
@@ -1194,34 +1509,67 @@
           <textarea class="form-control" id="essIn" placeholder="선생님 안내문을 붙여넣으세요"></textarea>
           <button type="button" class="btn-primary" style="width:100%; margin-top:8px;" id="essParse">분석 후 등록</button>
         </div>
-        ${list.map((n) => `
+        ${list.map((n) => {
+          const hws = n.homeworks || [];
+          const doneCnt = hws.filter((h) => h.done).length;
+          return `
           <div class="card">
-            <div class="card-head"><h3 class="card-title">${esc(n.topic)}</h3><button type="button" class="mini-btn danger" data-esdel="${esc(n.id)}">삭제</button></div>
-            ${(n.homeworks || []).map((h) => `<div class="diary-row ${h.done ? "done" : ""}"><button type="button" class="check-btn" data-eshw="${esc(n.id)}:${esc(h.id)}">${h.done ? "✓" : ""}</button><div class="diary-main"><div class="diary-title">${esc(h.text)}</div></div></div>`).join("")}
-            ${(n.supplies || []).length ? `<div class="card-sub" style="margin-top:6px;">준비물: ${esc(n.supplies.map((s) => s.text).join(", "))}</div>` : ""}
-          </div>
-        `).join("")}
+            <div class="card-head">
+              <div style="min-width:0;">
+                <h3 class="card-title">${esc(n.topic)}</h3>
+                ${n.schedule ? `<div class="card-sub">${esc(n.schedule)}</div>` : ""}
+              </div>
+              <button type="button" class="mini-btn danger" data-esdel="${esc(n.id)}">삭제</button>
+            </div>
+            ${hws.length ? `
+              <div class="section-label" style="margin-top:2px;"><span>숙제</span><span>${doneCnt}/${hws.length}</span></div>
+              ${hws.map((h) => `<div class="diary-row ${h.done ? "done" : ""}"><button type="button" class="check-btn" data-eshw="${esc(n.id)}:${esc(h.id)}" aria-label="완료 체크">${h.done ? "✓" : ""}</button><div class="diary-main"><div class="diary-title" style="white-space:normal;">${esc(h.text)}</div></div></div>`).join("")}
+            ` : ""}
+            ${(n.supplies || []).length ? `
+              <div class="card-soft" style="margin-top:8px;">
+                <div class="form-label" style="margin-bottom:2px;">준비물</div>
+                ${(n.supplies || []).map((s) => `<div class="essay-line">${esc(s.text)}</div>`).join("")}
+              </div>` : ""}
+            ${(n.notes || []).length ? `
+              <div class="card-soft" style="margin-top:8px; background:#FFFBF3; border-color:#F3E3CB;">
+                <div class="form-label" style="margin-bottom:2px; color:var(--peach-ink);">안내</div>
+                ${(n.notes || []).map((x) => `<div class="essay-line">${esc(x.text)}</div>`).join("")}
+              </div>` : ""}
+          </div>`;
+        }).join("")}
       </div>`;
     wrap.querySelector("#essParse").onclick = () => {
       const raw = wrap.querySelector("#essIn").value.trim();
       if (!raw) return;
       const p = parseEssayNotice(raw);
+      const notice = { id: uid("ess"), ...p };
       const all = lsGet("msp_essay_notices", []);
-      all.unshift({ id: uid("ess"), ...p });
-      if (safeSave("msp_essay_notices", all)) renderEssayHw(wrap);
+      all.unshift(notice);
+      if (!safeSave("msp_essay_notices", all)) return;
+      addEssayHwToToday(notice);
+      renderEssayHw(wrap);
+      showToast(`안내문 등록 완료${p.homeworks.length ? ` · 숙제 ${p.homeworks.length}개를 이번 주 숙제에 추가했어요` : ""}`);
     };
     wrap.querySelectorAll("[data-eshw]").forEach((b) => {
       b.onclick = () => {
         const [nid, hid] = b.dataset.eshw.split(":");
         const all = lsGet("msp_essay_notices", []);
         const n = all.find((x) => x.id === nid);
-        const h = n && n.homeworks.find((x) => x.id === hid);
-        if (h) { h.done = !h.done; safeSave("msp_essay_notices", all, true); renderEssayHw(wrap); }
+        const h = n && (n.homeworks || []).find((x) => x.id === hid);
+        if (!h) return;
+        h.done = !h.done;
+        if (safeSave("msp_essay_notices", all, true)) {
+          syncEssayDoneToDays(nid, hid, h.done);
+          renderEssayHw(wrap);
+          if (h.done) showRandomCheerToast();
+        }
       };
     });
     wrap.querySelectorAll("[data-esdel]").forEach((b) => {
       b.onclick = () => showConfirmModal("삭제할까요?", () => {
-        safeSave("msp_essay_notices", lsGet("msp_essay_notices", []).filter((x) => x.id !== b.dataset.esdel));
+        const nid = b.dataset.esdel;
+        safeSave("msp_essay_notices", lsGet("msp_essay_notices", []).filter((x) => x.id !== nid));
+        removeEssayHwFromDays(nid);
         renderEssayHw(wrap);
       });
     });
