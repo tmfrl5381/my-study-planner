@@ -365,6 +365,14 @@ a { color: var(--pink-deep); text-decoration: none; }
   left: 2px;
   color: var(--ink-soft);
 }
+.essay-line.essay-heading {
+  padding-left: 0;
+  margin-top: 6px;
+  font-weight: 700;
+  color: var(--pink-deep);
+}
+.essay-line.essay-heading:first-child { margin-top: 0; }
+.essay-line.essay-heading::before { content: none; }
 
 .more-btn {
   width: 28px;

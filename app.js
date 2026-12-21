@@ -537,7 +537,8 @@
       html += `<div class="simple-row"><span><span class="subj-dot dot-eng" style="display:inline-block;margin-right:6px;"></span><strong>${esc(getAcademyName("eng", "영어학원"))} 단어 시험</strong></span><span class="badge">시험</span></div>`;
     }
     acads.forEach((a) => {
-      html += `<div class="simple-row"><span><span class="subj-dot ${dotCls(a.name)}" style="display:inline-block;margin-right:6px;"></span><strong>${esc(a.name)}</strong> ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span><span class="card-sub">${esc(a.startTime || "")}~${esc(a.endTime || "")}</span></div>`;
+      const timeText = a.status === "휴강" ? "" : `${esc(a.startTime || "")}~${esc(a.endTime || "")}`;
+      html += `<div class="simple-row"><span><span class="subj-dot ${dotCls(a.name)}" style="display:inline-block;margin-right:6px;"></span><strong>${esc(a.name)}</strong> ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span><span class="card-sub">${timeText}</span></div>`;
     });
     events.forEach((ev) => {
       html += `<div class="simple-row"><span><strong>${esc(ev.title)}</strong></span><span class="badge">${ev.type === "exam" ? "시험" : "일정"}</span></div>`;
@@ -813,7 +814,7 @@
         <button type="button" class="cal-day ${cur.getMonth() === m ? "" : "other-month"} ${key === TODAY_KEY ? "today" : ""} ${key === state.calSelectedDate ? "selected" : ""}" data-caldate="${key}">
           <span class="cal-day-num">${cur.getDate()}</span>
           <span class="cal-dots">
-            ${acads.length ? `<span class="cal-dot dot-acad"></span>` : ""}
+            ${acads.some((a) => a.status !== "휴강") ? `<span class="cal-dot dot-acad"></span>` : ""}
             ${hasHw ? `<span class="cal-dot dot-hw"></span>` : ""}
             ${hasEv ? `<span class="cal-dot dot-exam"></span>` : ""}
             ${hasDone ? `<span class="cal-dot dot-done"></span>` : ""}
@@ -844,7 +845,7 @@
           </div>
           ${selAcads.map((a) => `
             <div class="simple-row">
-              <span><strong>${esc(a.name)}</strong> (${esc(a.startTime)}~${esc(a.endTime)}) ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span>
+              <span><strong>${esc(a.name)}</strong> ${a.status === "휴강" ? "" : `(${esc(a.startTime)}~${esc(a.endTime)})`} ${a.status !== "정규" ? `<span class="badge badge-warn">${esc(a.status)}</span>` : ""}</span>
               <button type="button" class="mini-btn" data-acad-ex="${esc(a.id)}">이 날 변경</button>
             </div>
           `).join("")}
@@ -1231,11 +1232,31 @@
     return s.slice(i).trim();
   }
 
+  function isGenericNoticeHeader(s) {
+    return /^\[.*(알림톡|안내|공지|알림).*\]$/.test(s);
+  }
+
+  function noticeIsBoilerplate(s) {
+    if (/^(안녕하세요|안녕하십니까|반갑습니다)[,\s!.]*/.test(s)) return true;
+    if (/(감사합니다|감사해요|고맙습니다|수고하셨습니다|수고하세요|좋은\s*하루)/.test(s) && s.length <= 40) return true;
+    return false;
+  }
+
+  function noticeHadBullet(raw) {
+    const t = String(raw || "").replace(/^[\s\u00A0]+/, "");
+    if (/^[-•·*※▶▷◆◇★☆▪▫■□●○◦➤➢➣]/.test(t)) return true;
+    if (/^[①-⑩]/.test(t)) return true;
+    if (/^\d+\s*[.)]\s*/.test(t)) return true;
+    return false;
+  }
+
   function noticeSectionOf(s) {
     const t = s.replace(/[\s:：]+$/g, "").trim();
     if (/^(숙제|과제)(\s*(안내|내용|목록))?$/.test(t)) return "hw";
     if (/^(준비|준비물|준비물\s*목록|수업\s*준비|준비\s*사항)$/.test(t)) return "sup";
     if (/^(교재\s*안내|안내|안내\s*사항|공지|공지\s*사항|알림|참고|참고\s*사항|기타\s*안내)$/.test(t)) return "notes";
+    // (제목형 안내 섹션) '📚 이수진 학생 겨울방학 정규수업 안내', '❄️ 한우리 겨울방학 안내' 처럼 안내/공지/알림으로 끝나는 짧은 제목 줄
+    if (/(?:안내|공지|알림)(?:\s*사항)?$/.test(t) && t.length <= 40 && !/[.!?~]$/.test(t) && !/[:：]/.test(t)) return "notesHead";
     if (/^(늘\s*)?(감사합니다|고맙습니다|감사해요|수고하셨습니다|수고하세요|좋은\s*하루)/.test(t) && t.length <= 20) return "end";
     return "";
   }
@@ -1244,14 +1265,16 @@
     const lines = String(raw || "").split(/\r?\n/).map((l) => l.replace(/\u00A0/g, " ").trim()).filter(Boolean);
     const res = { topic: "", schedule: "", homeworks: [], supplies: [], notes: [] };
     const headerLines = [];
+    const scanLines = [];
     let sec = "";
     let started = false;
+    let lastNoteIsHeading = false;
 
-    function pushItem(secName, text) {
+    function pushItem(secName, text, forceNew) {
       const t = text.trim();
       if (!t) return;
-      const isNew = /^(?:[-•·*※▶▷◆◇★☆]+|\d+\s*[.)])\s*/.test(t);
-      const cleaned = t.replace(/^(?:[-•·*※▶▷◆◇★☆]+|\d+\s*[.)])\s*/, "").trim();
+      const isNew = !!forceNew || /^(?:[-•·*※▶▷◆◇★☆▪▫■□●○◦➤➢➣]+|\d+\s*[.)]|[①-⑩])\s*/.test(t);
+      const cleaned = t.replace(/^(?:[-•·*※▶▷◆◇★☆▪▫■□●○◦➤➢➣]+|\d+\s*[.)]|[①-⑩])\s*/, "").trim();
       if (!cleaned) return;
       if (secName === "hw") {
         res.homeworks.push({ id: uid("eh"), text: cleaned, done: false });
@@ -1259,18 +1282,29 @@
         if (!isNew && res.supplies.length) res.supplies[res.supplies.length - 1].text += " " + cleaned;
         else res.supplies.push({ id: uid("es"), text: cleaned, done: false });
       } else if (secName === "notes") {
-        if (!isNew && res.notes.length) res.notes[res.notes.length - 1].text += " " + cleaned;
+        if (!isNew && !lastNoteIsHeading && res.notes.length) res.notes[res.notes.length - 1].text += " " + cleaned;
         else res.notes.push({ id: uid("en"), text: cleaned });
+        lastNoteIsHeading = false;
       }
     }
 
     lines.forEach((rawLine) => {
       const s = stripNoticeLead(rawLine);
       if (!s) return;
+      if (noticeIsBoilerplate(s)) return;
+      scanLines.push(s);
       const secName = noticeSectionOf(s);
       if (secName) {
-        sec = secName === "end" ? "" : secName;
         started = true;
+        if (secName === "end") { sec = ""; lastNoteIsHeading = false; return; }
+        if (secName === "notesHead") {
+          sec = "notes";
+          res.notes.push({ id: uid("en"), text: "[" + s + "]" });
+          lastNoteIsHeading = true;
+        } else {
+          sec = secName;
+          lastNoteIsHeading = false;
+        }
         return;
       }
       const inline = s.match(/^(숙제|과제|준비물|준비|교재\s*안내|안내\s*사항|공지\s*사항|공지|안내|알림)\s*[:：]\s*(.+)$/);
@@ -1278,16 +1312,16 @@
         const w = inline[1];
         sec = /^(숙제|과제)$/.test(w) ? "hw" : /^(준비물|준비)$/.test(w) ? "sup" : "notes";
         started = true;
-        pushItem(sec, inline[2]);
+        lastNoteIsHeading = false;
+        pushItem(sec, inline[2], true);
         return;
       }
-      if (sec) { pushItem(sec, s); return; }
+      if (sec) { pushItem(sec, s, noticeHadBullet(rawLine)); return; }
       if (!started) headerLines.push(s);
     });
 
     const firstHeader = headerLines[0] || "";
-    const genericHeader = /^\[.*(알림톡|안내|공지|알림).*\]$/.test(firstHeader);
-    const candidates = genericHeader ? headerLines.slice(1) : headerLines.slice();
+    const candidates = scanLines.filter((l) => !isGenericNoticeHeader(l));
     const schedRe = /(오전|오후)\s*\d{1,2}(:\d{2})?|\d{1,2}:\d{2}|(내일|오늘|모레)\s*(\([월화수목금토일]\))?/;
     const sessionRe = /차시|특강|수업|['‘’"“”]/;
     let sessionLine = "";
@@ -1303,6 +1337,15 @@
     res.topic = sessionLine || fallback || schedLine || "";
     res.schedule = schedLine && schedLine !== res.topic ? schedLine : "";
     if (!res.topic) res.topic = getAcademyName("essay", "한우리") + " 안내문";
+
+    // 숙제/준비 섹션이 없는 일반 공지 안내문: 본문 머리말까지 notes에 담고,
+    // 카드 제목으로 이미 보이는 [주제] 제목 줄은 notes에서 뺀다.
+    if (res.homeworks.length === 0 && res.supplies.length === 0) {
+      const titleTag = "[" + res.topic + "]";
+      res.notes = res.notes.filter((x) => x.text !== titleTag);
+      const lead = headerLines.filter((l) => !isGenericNoticeHeader(l)).map((l) => ({ id: uid("en"), text: l.replace(/^(?:[-•·*※▶▷◆◇★☆▪▫■□●○◦➤➢➣]+|\d+\s*[.)]|[①-⑩])\s*/, "").trim() })).filter((x) => x.text);
+      res.notes = lead.concat(res.notes);
+    }
     return res;
   }
 
@@ -1533,7 +1576,7 @@
             ${(n.notes || []).length ? `
               <div class="card-soft" style="margin-top:8px; background:#FFFBF3; border-color:#F3E3CB;">
                 <div class="form-label" style="margin-bottom:2px; color:var(--peach-ink);">안내</div>
-                ${(n.notes || []).map((x) => `<div class="essay-line">${esc(x.text)}</div>`).join("")}
+                ${(n.notes || []).map((x) => `<div class="essay-line${/^\[.+\]$/.test(x.text) ? " essay-heading" : ""}">${esc(x.text)}</div>`).join("")}
               </div>` : ""}
           </div>`;
         }).join("")}
