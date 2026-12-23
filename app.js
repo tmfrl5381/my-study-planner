@@ -1830,6 +1830,41 @@
     });
   }
 
+  function reviewTitle(r) {
+    const first = String(r.desc || "").split("\n").map((s) => s.trim()).find(Boolean);
+    return first || "복습 필요";
+  }
+
+  function openReviewDetail(id) {
+    const r = lsGet("msp_reviews", []).find((x) => x.id === id);
+    if (!r) return;
+    const lines = String(r.desc || "").split("\n");
+    const memo = lines.slice(1).join("\n").trim() || String(r.desc || "").trim();
+    openModal(reviewTitle(r), `
+      <div class="flex-wrap" style="margin-bottom:10px;">
+        <span class="badge"><span class="subj-dot ${dotCls(r.subject)}" style="display:inline-block;margin-right:5px;"></span>${esc(r.subject)}</span>
+        ${r.book || r.page ? `<span class="badge badge-gray">${esc(r.book)}${r.page ? ` ${esc(r.page)}` : ""}</span>` : ""}
+        <span class="badge ${r.status === "이해 완료" ? "badge-mint" : "badge-warn"}">${esc(r.status)}</span>
+      </div>
+      ${memo ? `<div class="review-memo">${esc(memo)}</div>` : ""}
+      ${r.photoData ? `<img src="${esc(r.photoData)}" class="thumb-img" alt="문제 사진">` : ""}
+      <div class="flex-wrap" style="justify-content:space-between; margin-top:14px;">
+        <button type="button" class="mini-btn pink" id="rdToggle">${r.status === "이해 완료" ? "이해 필요로 되돌리기" : "이해 완료로 표시"}</button>
+        <button type="button" class="mini-btn danger" id="rdDel">삭제</button>
+      </div>
+    `, (body) => {
+      body.querySelector("#rdToggle").onclick = () => {
+        const all = lsGet("msp_reviews", []);
+        const t = all.find((x) => x.id === r.id);
+        if (t) { t.status = t.status === "이해 완료" ? "이해 필요" : "이해 완료"; safeSave("msp_reviews", all, true); closeModal(); renderReview(); }
+      };
+      body.querySelector("#rdDel").onclick = () => showConfirmModal("삭제할까요?", () => {
+        safeSave("msp_reviews", lsGet("msp_reviews", []).filter((x) => x.id !== r.id));
+        renderReview();
+      });
+    });
+  }
+
   function renderReview() {
     const wrap = document.getElementById("reviewContent");
     const reviews = lsGet("msp_reviews", []);
@@ -1848,8 +1883,8 @@
           <div class="diary-row ${r.status === "이해 완료" ? "done" : ""}">
             <button type="button" class="check-btn" data-rcomp="${esc(r.id)}">${r.status === "이해 완료" ? "✓" : ""}</button>
             <span class="subj-dot ${dotCls(r.subject)}"></span>
-            <div class="diary-main">
-              <div class="diary-title">${esc(r.desc)}</div>
+            <div class="diary-main review-main" data-rdetail="${esc(r.id)}">
+              <div class="diary-title">${esc(reviewTitle(r))}</div>
               <div class="diary-sub">${esc(r.subject)}${r.book ? ` · ${esc(r.book)}` : ""}${r.page ? ` ${esc(r.page)}` : ""} · ${esc(r.status)}</div>
               ${r.photoData ? `<img src="${r.photoData}" class="thumb-img" alt="문제 사진">` : ""}
             </div>
@@ -1860,6 +1895,7 @@
 
     wrap.querySelector("#btnAddRev").onclick = () => openDifficultModal({});
     wrap.querySelectorAll("[data-rst]").forEach((b) => { b.onclick = () => { state.reviewFilterStatus = b.dataset.rst; renderReview(); }; });
+    wrap.querySelectorAll("[data-rdetail]").forEach((el) => { el.onclick = () => openReviewDetail(el.dataset.rdetail); });
     wrap.querySelectorAll("[data-rcomp]").forEach((b) => {
       b.onclick = () => {
         const all = lsGet("msp_reviews", []);

@@ -591,6 +591,31 @@ input[type="date"].form-control, input[type="time"].form-control {
 }
 
 .thumb-img { max-width: 100%; max-height: 150px; border-radius: 9px; border: 1px solid var(--border); margin-top: 6px; }
+
+/* Review note: tap to read the full memo */
+.review-main { position: relative; padding-right: 14px; }
+.review-main::after {
+  content: "›";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ink-soft);
+}
+.review-memo {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink);
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
 .empty-state { text-align: center; padding: 14px; color: var(--ink-soft); font-size: 13px; }
 
 /* Bottom Nav (4 tabs) */
