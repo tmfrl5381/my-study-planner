@@ -618,6 +618,148 @@ input[type="date"].form-control, input[type="time"].form-control {
 }
 .empty-state { text-align: center; padding: 14px; color: var(--ink-soft); font-size: 13px; }
 
+/* 영어 문법 콕콕 – 핵심 개념 카드 */
+.g-concept {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.g-concept:last-child { margin-bottom: 0; }
+.g-concept-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 6px;
+}
+.g-concept-title { font-size: 13.5px; font-weight: 700; color: var(--pink-deep); }
+.g-concept-pages { font-size: 10.5px; color: var(--ink-muted); }
+.g-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.g-lines li {
+  position: relative;
+  padding-left: 10px;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.g-lines li::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  color: var(--ink-soft);
+}
+.g-lines code {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pink-deep);
+  background: var(--pink-light);
+  border-radius: 5px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+.g-ex { display: block; margin-top: 1px; }
+.g-ex code { background: #F7F1F2; color: var(--ink-muted); font-weight: 600; }
+
+/* 영어 문법 콕콕 – 미니 퀴즈 */
+.gq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.gq-progress { font-size: 11.5px; font-weight: 700; color: var(--pink-deep); flex-shrink: 0; }
+.gq-q {
+  font-size: 13.8px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 10px;
+  word-break: keep-all;
+}
+.gq-opts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.gq-opt {
+  width: 100%;
+  text-align: left;
+  padding: 9px 12px;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.gq-opt:active:not(:disabled) { background: var(--pink-light); }
+.gq-opt:disabled { cursor: default; }
+.gq-opt.correct {
+  background: var(--mint-soft);
+  border-color: #9BCBA9;
+  color: var(--mint-ink);
+  font-weight: 700;
+}
+.gq-opt.wrong {
+  background: #FFF0F0;
+  border-color: #EAB8B8;
+  color: #9A3B3B;
+}
+.gq-feedback {
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  font-size: 12.8px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.gq-feedback.ok { background: var(--mint-soft); color: var(--mint-ink); }
+.gq-feedback.ng { background: #FFF0F0; color: #9A3B3B; }
+.gq-verdict { font-weight: 700; margin-bottom: 2px; }
+.gq-why { color: var(--ink); }
+.gq-result { text-align: center; padding: 4px 0 2px; }
+.gq-score { font-size: 34px; font-weight: 800; color: var(--pink-deep); line-height: 1.1; }
+.gq-score span { font-size: 16px; font-weight: 700; color: var(--ink-muted); }
+.gq-result-msg { margin-top: 6px; font-size: 13.5px; font-weight: 600; }
+.gq-stats { margin-top: 4px; font-size: 11.5px; color: var(--ink-muted); }
+.gq-wrong-list {
+  text-align: left;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gq-wrong-row {
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px 9px;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.gq-wrong-topic {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--pink-deep);
+  background: var(--pink-light);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-right: 4px;
+}
+.gq-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+
 /* Bottom Nav (4 tabs) */
 .bottom-nav {
   position: fixed;
