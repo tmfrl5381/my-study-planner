@@ -1872,31 +1872,128 @@
   ];
 
   const GRAMMAR_QUIZ = [
-    { topic: "had better", q: "You had better ____ the file before you close it.", opts: ["save", "to save", "saving", "saves"], a: 0, why: "had better는 should와 같은 조동사! 뒤에는 무조건 동사원형이야 (to도 -ing도 X)." },
-    { topic: "be used to", q: "I am used to ____ early.", opts: ["get up", "getting up", "to get up"], a: 1, why: "be used to는 '~에 익숙하다' → 뒤에 -ing! (used to + 원형은 '옛날에 ~하곤 했다')" },
-    { topic: "used to", q: "My dad ____ swim in this river when he was young.", opts: ["used to", "is used to", "was used to"], a: 0, why: "옛날에 ~하곤 했다 → used to + 동사원형!" },
-    { topic: "let", q: "The teacher let us ____ home early.", opts: ["go", "to go", "going"], a: 0, why: "let + 사람 + 동사원형 (허락하다)!" },
-    { topic: "make", q: "She made me ____ to her.", opts: ["apologize", "to apologize", "apologizing"], a: 0, why: "make + 사람 + 동사원형 (시키다)!" },
-    { topic: "expect", q: "The teacher expected us ____ the project by Friday.", opts: ["finish", "to finish", "finishing"], a: 1, why: "expect + 사람 + to부정사 (~하기를 바라다)!" },
-    { topic: "lie / lay", q: "Please ____ your bag on the desk.", opts: ["lay", "lie", "lain"], a: 0, why: "lay는 '놓다' — 뒤에 목적어(your bag)가 있으면 lay! lie는 '눕다'." },
-    { topic: "전치사", q: "다음 중 어법에 맞는 문장은?", opts: ["Let's discuss about the problem.", "She replied to my email.", "He entered into the room."], a: 1, why: "discuss·enter는 전치사 없이 바로 목적어! reply는 to가 필요해." },
-    { topic: "explain", q: "Can you explain ____?", opts: ["me this rule", "this rule to me", "to me this rule"], a: 1, why: "explain은 4형식 불가 → explain A to B!" },
-    { topic: "should have p.p.", q: "I ____ you last night, but I forgot.", opts: ["should call", "should have called", "should have call"], a: 1, why: "지난 일에 대한 후회 → should have p.p.!" },
-    { topic: "can't", q: "'그가 배고플 리가 없다'를 영어로 하면?", opts: ["He can't be hungry.", "He may not be hungry.", "He shouldn't be hungry."], a: 0, why: "~일 리가 없다는 강한 부정 추측 → can't!" },
-    { topic: "조동사 규칙", q: "다음 중 옳은 문장은?", opts: ["He can speaks English.", "He cans speak English.", "He can speak English."], a: 2, why: "조동사 뒤는 무조건 동사원형! can은 항상 can." },
-    { topic: "by / until", q: "Please finish the report ____ 5 p.m. (5시까지 끝내기)", opts: ["by", "until", "since"], a: 0, why: "마감·기한은 by! ~까지 쭉 계속하는 상태는 until." },
-    { topic: "현재완료 경험", q: "다음 중 현재완료가 '경험'을 나타내는 문장은?", opts: ["I have lost my key.", "She has visited Jeju twice.", "He has lived here since 2020."], a: 1, why: "twice·ever·never는 현재완료 '경험' 신호어!" },
-    { topic: "yesterday", q: "I ____ my homework yesterday.", opts: ["have finished", "finished", "have finish"], a: 1, why: "yesterday 같은 과거 시점이 있으면 현재완료 불가 → 과거형!" }
+    { id: "gq01", topic: "had better", q: "You had better ____ the file before you close it.", opts: ["save", "to save", "saving", "saves"], a: 0, why: "had better는 should와 같은 조동사! 뒤에는 무조건 동사원형이야 (to도 -ing도 X)." },
+    { id: "gq02", topic: "be used to", q: "I am used to ____ early.", opts: ["get up", "getting up", "to get up"], a: 1, why: "be used to는 '~에 익숙하다' → 뒤에 -ing! (used to + 원형은 '옛날에 ~하곤 했다')" },
+    { id: "gq03", topic: "used to", q: "My dad ____ swim in this river when he was young.", opts: ["used to", "is used to", "was used to"], a: 0, why: "옛날에 ~하곤 했다 → used to + 동사원형!" },
+    { id: "gq04", topic: "let", q: "The teacher let us ____ home early.", opts: ["go", "to go", "going"], a: 0, why: "let + 사람 + 동사원형 (허락하다)!" },
+    { id: "gq05", topic: "make", q: "She made me ____ to her.", opts: ["apologize", "to apologize", "apologizing"], a: 0, why: "make + 사람 + 동사원형 (시키다)!" },
+    { id: "gq06", topic: "expect", q: "The teacher expected us ____ the project by Friday.", opts: ["finish", "to finish", "finishing"], a: 1, why: "expect + 사람 + to부정사 (~하기를 바라다)!" },
+    { id: "gq07", topic: "lie / lay", q: "Please ____ your bag on the desk.", opts: ["lay", "lie", "lain"], a: 0, why: "lay는 '놓다' — 뒤에 목적어(your bag)가 있으면 lay! lie는 '눕다'." },
+    { id: "gq08", topic: "전치사", q: "다음 중 어법에 맞는 문장은?", opts: ["Let's discuss about the problem.", "She replied to my email.", "He entered into the room."], a: 1, why: "discuss·enter는 전치사 없이 바로 목적어! reply는 to가 필요해." },
+    { id: "gq09", topic: "explain", q: "Can you explain ____?", opts: ["me this rule", "this rule to me", "to me this rule"], a: 1, why: "explain은 4형식 불가 → explain A to B!" },
+    { id: "gq10", topic: "should have p.p.", q: "I ____ you last night, but I forgot.", opts: ["should call", "should have called", "should have call"], a: 1, why: "지난 일에 대한 후회 → should have p.p.!" },
+    { id: "gq11", topic: "can't", q: "'그가 배고플 리가 없다'를 영어로 하면?", opts: ["He can't be hungry.", "He may not be hungry.", "He shouldn't be hungry."], a: 0, why: "~일 리가 없다는 강한 부정 추측 → can't!" },
+    { id: "gq12", topic: "조동사 규칙", q: "다음 중 옳은 문장은?", opts: ["He can speaks English.", "He cans speak English.", "He can speak English."], a: 2, why: "조동사 뒤는 무조건 동사원형! can은 항상 can." },
+    { id: "gq13", topic: "by / until", q: "Please finish the report ____ 5 p.m. (5시까지 끝내기)", opts: ["by", "until", "since"], a: 0, why: "마감·기한은 by! ~까지 쭉 계속하는 상태는 until." },
+    { id: "gq14", topic: "현재완료 경험", q: "다음 중 현재완료가 '경험'을 나타내는 문장은?", opts: ["I have lost my key.", "She has visited Jeju twice.", "He has lived here since 2020."], a: 1, why: "twice·ever·never는 현재완료 '경험' 신호어!" },
+    { id: "gq15", topic: "yesterday", q: "I ____ my homework yesterday.", opts: ["have finished", "finished", "have finish"], a: 1, why: "yesterday 같은 과거 시점이 있으면 현재완료 불가 → 과거형!" }
   ];
 
-  const grammarSession = { view: "concept", order: null, idx: 0, picks: {}, done: false };
+  // 시제 영작 – 짧은 빈칸 영작 8문항 (7가지 시제 유형)
+  const GRAMMAR_WRITING = [
+    {
+      id: "gw01", topic: "과거 시제", ko: "어제 숙제를 끝냈어.", en: "I ____ my homework yesterday.", hint: "finish",
+      answer: "finished", accept: ["finished"],
+      why: "yesterday처럼 과거 시점이 있으면 현재완료(have p.p.)가 아니라 과거형 finished를 써요.",
+      checks: [
+        { re: /(have|has|had)\s+finish/, why: "yesterday가 있으면 have p.p. 금지! 과거형 finished를 써요." },
+        { re: /^(finish|finishes|finishing)$/, why: "어제 끝낸 일이니까 과거형 finished!" }
+      ]
+    },
+    {
+      id: "gw02", topic: "과거 시제 부정", ko: "어젯밤에 그를 보지 못했어.", en: "I ____ him last night.", hint: "not / see",
+      answer: "did not see", accept: ["did not see", "didn't see"],
+      why: "last night은 과거 시점 → did not(또는 didn't) + 동사원형 see!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+seen|have not seen|has not seen|had not seen/, why: "last night은 과거 시점이라 현재완료 X → did not see!" },
+        { re: /did\s+not\s+saw|did\s+saw/, why: "did 뒤에는 동사원형 see! (did not saw X)" },
+        { re: /^(saw|see|sees)$/, why: "부정문은 did not see! (not을 잊지 마세요)" }
+      ]
+    },
+    {
+      id: "gw03", topic: "현재완료 결과", ko: "그가 열쇠를 잃어버려서 지금 없다.", en: "He ____ his key.", hint: "lose",
+      answer: "has lost", accept: ["has lost", "he has lost", "he's lost"],
+      why: "He(3인칭 단수) + 지금 없는 결과 → 현재완료 has lost!",
+      checks: [
+        { re: /^lost$|^he\s+lost$/, why: "지금 열쇠가 없는 '결과'니까 현재완료 has lost!" },
+        { re: /^have\s+lost$|^he\s+have\s+lost$/, why: "He는 3인칭 단수라서 have가 아니라 has lost!" },
+        { re: /^had\s+lost$/, why: "지금 열쇠가 없는 '결과'니까 현재완료 has lost! (had는 과거완료)" },
+        { re: /has\s+lose|has\s+losing/, why: "has 뒤에는 과거분사 lost!" }
+      ]
+    },
+    {
+      id: "gw04", topic: "현재완료 계속", ko: "우리는 2020년부터 여기서 살고 있어.", en: "We ____ here since 2020.", hint: "live",
+      answer: "have lived", accept: ["have lived", "we have lived", "have been living", "we have been living"],
+      why: "since 2020(~부터 쭉) → 현재완료 계속 have lived!",
+      checks: [
+        { re: /^(live|lives|lived)$|^we\s+lived$/, why: "since 2020부터 지금까지 계속이니까 have lived!" },
+        { re: /^has\s+lived$|^we\s+has\s+lived$/, why: "We는 복수라서 has가 아니라 have lived!" },
+        { re: /have\s+live$/, why: "have 뒤에는 과거분사 lived!" }
+      ]
+    },
+    {
+      id: "gw05", topic: "현재완료 경험", ko: "나는 그 영화를 두 번 봤어.", en: "I ____ that movie twice.", hint: "see",
+      answer: "have seen", accept: ["have seen", "i have seen", "i've seen"],
+      why: "twice·ever·never는 현재완료 '경험' 신호어 → have seen!",
+      checks: [
+        { re: /^saw$|^i\s+saw$/, why: "twice는 경험 신호어 → 현재완료 have seen!" },
+        { re: /^has\s+seen$|^i\s+has\s+seen$/, why: "I는 1인칭이라서 has가 아니라 have seen!" },
+        { re: /have\s+saw$/, why: "have 뒤에는 과거분사 seen!" }
+      ]
+    },
+    {
+      id: "gw06", topic: "과거완료", ko: "내가 도착했을 때 기차는 이미 떠났어.", en: "When I arrived, the train ____ already.", hint: "leave",
+      answer: "had left", accept: ["had left"],
+      why: "도착보다 더 먼저 일어난 일 → 과거완료 had left!",
+      checks: [
+        { re: /^left$/, why: "'도착'보다 먼저 떠난 일 → 과거완료 had left!" },
+        { re: /^(has|have)\s+left$/, why: "둘 다 과거 일이라서 현재완료 X → 과거완료 had left!" },
+        { re: /^had\s+(leave|leaving)$/, why: "had 뒤에는 과거분사 left!" }
+      ]
+    },
+    {
+      id: "gw07", topic: "미래 be going to", ko: "너는 내일 기차를 탈 거야.", en: "You ____ the train tomorrow.", hint: "be going to / take",
+      answer: "are going to take", accept: ["are going to take", "you are going to take"],
+      why: "be동사(are) + going to + 동사원형 take! be를 두 번 쓰지 않아요.",
+      checks: [
+        { re: /(are|is|am)\s+be\s+going\s+to/, why: "are와 be를 겹쳐 쓰면 안 돼요 → are going to take!" },
+        { re: /^be\s+going\s+to/, why: "You에 맞게 be동사는 are! → are going to take" },
+        { re: /^(is|am)\s+going\s+to/, why: "You에는 is/am이 아니라 are! → are going to take" },
+        { re: /^are\s+going\s+to\s+(took|taking|takes)$/, why: "going to 뒤에는 동사원형 take!" },
+        { re: /^are\s+going\s+take$/, why: "going 뒤에는 to를 꼭! → are going to take" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → are going to take!" }
+      ]
+    },
+    {
+      id: "gw08", topic: "should have p.p.", ko: "너는 어젯밤에 나한테 전화했어야 했어.", en: "You ____ me last night.", hint: "call",
+      answer: "should have called", accept: ["should have called", "you should have called"],
+      why: "지난 일에 대한 후회 → should have p.p. (should have called)!",
+      checks: [
+        { re: /^should\s+(call|called)$|^you\s+should\s+(call|called)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have called!" },
+        { re: /^should\s+has\b|^should\s+had\b/, why: "should 뒤에는 항상 have! → should have called" },
+        { re: /should\s+have\s+call$/, why: "have 뒤에는 과거분사 called!" }
+      ]
+    }
+  ];
 
+  const GRAMMAR_HISTORY_KEY = "msp_grammar_quiz_history";
+  const GRAMMAR_HISTORY_MAX = 20;
+  const GRAMMAR_CIRCLED = ["①", "②", "③", "④", "⑤", "⑥"];
+
+  const grammarSession = { view: "concept", order: null, idx: 0, picks: {}, picksLog: {}, retrying: {}, done: false, mode: "full", histOpenId: null, histFilter: "all" };
+  const grammarWrite = { idx: 0, attempts: {}, draft: "", editing: false, done: false };
+
+  // ---------- 객관식 퀴즈 ----------
   function grammarStartQuiz(onlyWrong) {
-    grammarSession.order = onlyWrong && grammarSession.order
+    const isRetry = !!(onlyWrong && grammarSession.order);
+    grammarSession.order = isRetry
       ? grammarSession.order.filter((qi) => grammarSession.picks[qi] !== GRAMMAR_QUIZ[qi].a)
       : GRAMMAR_QUIZ.map((_, i) => i);
+    grammarSession.mode = isRetry ? "retry" : "full";
     grammarSession.idx = 0;
     grammarSession.picks = {};
+    grammarSession.picksLog = {};
+    grammarSession.retrying = {};
     grammarSession.done = false;
   }
 
@@ -1905,16 +2002,340 @@
     return order.filter((qi) => grammarSession.picks[qi] === GRAMMAR_QUIZ[qi].a).length;
   }
 
-  function saveGrammarStats() {
-    const prev = lsGet("msp_grammar_quiz_stats", null) || {};
-    safeSave("msp_grammar_quiz_stats", {
-      attempts: (Number(prev.attempts) || 0) + 1,
-      lastDate: TODAY_KEY,
-      lastCorrect: grammarScore(),
-      lastTotal: grammarSession.order ? grammarSession.order.length : 0
-    }, true);
+  function grammarQuizLog(qi) {
+    const log = grammarSession.picksLog[qi];
+    return Array.isArray(log) ? log : [];
   }
 
+  // ---------- 시제 영작 ----------
+  function grammarNormalize(s) {
+    let t = String(s === null || s === undefined ? "" : s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[“”]/g, '"');
+    t = t.replace(/\s+/g, " ").trim();
+    t = t.replace(/\bcannot\b/g, "can not").replace(/\bcan't\b/g, "can not").replace(/\bwon't\b/g, "will not");
+    t = t.replace(/\b(\w+)n't\b/g, "$1 not");
+    t = t.replace(/\bi'm\b/g, "i am").replace(/\b(you|we|they)'re\b/g, "$1 are");
+    t = t.replace(/\b(i|you|we|they)'ve\b/g, "$1 have").replace(/\b(i|you|we|they)'ll\b/g, "$1 will");
+    t = t.replace(/[.!?]+$/g, "").replace(/\s+/g, " ").trim();
+    return t;
+  }
+
+  function grammarGradeWriting(q, raw) {
+    const norm = grammarNormalize(raw);
+    const accepted = (q.accept && q.accept.length ? q.accept : [q.answer]).map(grammarNormalize);
+    if (norm && accepted.indexOf(norm) >= 0) return { correct: true, why: q.why };
+    const checks = q.checks || [];
+    for (let i = 0; i < checks.length; i++) {
+      if (checks[i].re.test(norm)) return { correct: false, why: checks[i].why };
+    }
+    return { correct: false, why: q.why };
+  }
+
+  function grammarWriteLog(qId) {
+    const log = grammarWrite.attempts[qId];
+    return Array.isArray(log) ? log : [];
+  }
+
+  function grammarWriteRestart() {
+    grammarWrite.idx = 0;
+    grammarWrite.attempts = {};
+    grammarWrite.draft = "";
+    grammarWrite.editing = false;
+    grammarWrite.done = false;
+  }
+
+  function grammarWriteScore() {
+    return GRAMMAR_WRITING.filter((q) => {
+      const log = grammarWriteLog(q.id);
+      return log.length && log[log.length - 1].isCorrect;
+    }).length;
+  }
+
+  function grammarWriteItem(q) {
+    const log = grammarWriteLog(q.id).map((a, i) => ({ n: i + 1, text: a.text || "", isCorrect: !!a.isCorrect, why: a.why || "" }));
+    const first = log[0] || { text: "", isCorrect: false };
+    const last = log[log.length - 1] || first;
+    let wrongWhy = "";
+    for (let i = log.length - 1; i >= 0; i--) { if (!log[i].isCorrect) { wrongWhy = log[i].why; break; } }
+    return {
+      qId: q.id,
+      kind: "writing",
+      topic: q.topic,
+      prompt: q.ko + " → " + q.en + " (" + q.hint + ")",
+      selectedIndex: null,
+      selectedText: first.text || "",
+      correctIndex: null,
+      correctText: q.answer,
+      isCorrect: !!last.isCorrect,
+      firstTryCorrect: !!first.isCorrect,
+      reason: last.isCorrect ? (q.why || "") : (wrongWhy || q.why || ""),
+      attempts: log
+    };
+  }
+
+  // ---------- 풀이 기록 (msp_grammar_quiz_history, 최근 20회·최신순) ----------
+  function loadGrammarHistory() {
+    const list = lsGet(GRAMMAR_HISTORY_KEY, []);
+    return Array.isArray(list) ? list.filter((e) => e && typeof e === "object") : [];
+  }
+
+  function grammarItemAttempts(it) {
+    if (Array.isArray(it.attempts) && it.attempts.length) return it.attempts;
+    return [{ n: 1, index: it.selectedIndex === undefined ? null : it.selectedIndex, text: it.selectedText || "", isCorrect: !!it.isCorrect }];
+  }
+
+  function grammarLastAttempt(it) {
+    const list = grammarItemAttempts(it);
+    return list[list.length - 1];
+  }
+
+  function grammarFirstTryCorrect(it) {
+    if (it.firstTryCorrect !== undefined) return !!it.firstTryCorrect;
+    return !!it.isCorrect;
+  }
+
+  function grammarAttemptText(a) {
+    const idx = a && a.index !== null && a.index !== undefined ? Number(a.index) : null;
+    const text = a && a.text ? String(a.text) : "";
+    if (idx !== null && GRAMMAR_CIRCLED[idx]) return GRAMMAR_CIRCLED[idx] + " " + text;
+    return text;
+  }
+
+  function grammarItemSnapshot(qi) {
+    const q = GRAMMAR_QUIZ[qi];
+    const log = grammarQuizLog(qi).map((a) => ({ n: a.n, index: a.index, text: a.text, isCorrect: !!a.isCorrect }));
+    const first = log[0] || { index: null, text: "", isCorrect: false };
+    const last = log[log.length - 1] || first;
+    return {
+      qId: q.id,
+      kind: "quiz",
+      topic: q.topic,
+      prompt: q.q,
+      selectedIndex: first.index === null || first.index === undefined ? null : first.index,
+      selectedText: first.text || "",
+      correctIndex: q.a,
+      correctText: q.opts[q.a],
+      isCorrect: !!last.isCorrect,
+      firstTryCorrect: !!first.isCorrect,
+      reason: q.why,
+      attempts: log.length ? log : [{ n: 1, index: first.index === undefined ? null : first.index, text: first.text || "", isCorrect: false }]
+    };
+  }
+
+  // 퀴즈를 끝낼 때마다 총점 요약(msp_grammar_quiz_stats)과 문제별 풀이 기록(msp_grammar_quiz_history)을 함께 저장한다.
+  function saveGrammarStats() {
+    const order = grammarSession.order || [];
+    const mode = grammarSession.mode === "retry" ? "retry" : "full";
+    const prev = lsGet("msp_grammar_quiz_stats", null) || {};
+    const attempts = (Number(prev.attempts) || 0) + 1;
+    const correct = grammarScore();
+    const total = order.length;
+    safeSave("msp_grammar_quiz_stats", {
+      attempts,
+      lastDate: TODAY_KEY,
+      lastCorrect: correct,
+      lastTotal: total
+    }, true);
+    const items = order.map(grammarItemSnapshot);
+    const entry = {
+      id: uid("gh"),
+      date: TODAY_KEY,
+      timestamp: Date.now(),
+      mode,
+      attemptNumber: mode === "full" ? attempts : null,
+      correct,
+      total,
+      fixed: items.filter((it) => it.isCorrect && !it.firstTryCorrect).length,
+      items
+    };
+    const history = [entry].concat(loadGrammarHistory()).slice(0, GRAMMAR_HISTORY_MAX);
+    safeSave(GRAMMAR_HISTORY_KEY, history, true);
+  }
+
+  // 시제 영작은 msp_grammar_quiz_stats(객관식 누적)는 건드리지 않고 기록만 mode:"writing"으로 남긴다.
+  function saveGrammarWriting() {
+    const items = GRAMMAR_WRITING.map(grammarWriteItem);
+    const correct = items.filter((it) => it.isCorrect).length;
+    const entry = {
+      id: uid("gh"),
+      date: TODAY_KEY,
+      timestamp: Date.now(),
+      mode: "writing",
+      attemptNumber: null,
+      correct,
+      total: items.length,
+      fixed: items.filter((it) => it.isCorrect && !it.firstTryCorrect).length,
+      items
+    };
+    const history = [entry].concat(loadGrammarHistory()).slice(0, GRAMMAR_HISTORY_MAX);
+    safeSave(GRAMMAR_HISTORY_KEY, history, true);
+  }
+
+  function formatGrammarTime(ts) {
+    const n = Number(ts);
+    if (!n) return "";
+    const d = new Date(n + 9 * 3600000);
+    return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+  }
+
+  function grammarWhen(e) {
+    const time = formatGrammarTime(e && e.timestamp);
+    const d = String((e && e.date) || "");
+    return (d.length === 10 ? d.slice(5) : d) + (time ? " " + time : "");
+  }
+
+  function grammarSummaryHtml() {
+    const stats = lsGet("msp_grammar_quiz_stats", null);
+    if (!stats || typeof stats !== "object") return `<div class="g-summary" id="grammarSummary">아직 푼 기록이 없어요</div>`;
+    return `<div class="g-summary" id="grammarSummary">최근: ${esc(stats.lastDate || "-")} · ${Number(stats.lastCorrect) || 0}/${Number(stats.lastTotal) || 0} (누적 ${Number(stats.attempts) || 0}회)</div>`;
+  }
+
+  // 답안 비교 체인: 빨강=오답, 파랑=고쳐서 맞힘(수정 후 정답), 초록=한 번에 맞힘
+  function grammarChainHtml(attempts, opts) {
+    const o = opts || {};
+    const list = Array.isArray(attempts) && attempts.length ? attempts : [{ text: "", isCorrect: false }];
+    const first = list[0];
+    if (first.isCorrect && !o.prev && !o.next) {
+      return `<div class="g-hist-ans ok"><span class="g-hist-ans-label">${o.kind === "writing" ? "쓴 답" : "고른 답"}</span><span class="g-hist-ans-value">${esc(grammarAttemptText(first))}</span></div>`;
+    }
+    const rows = [];
+    if (o.prev) rows.push({ label: "수정 전" + (o.prev.when ? " (" + o.prev.when + ")" : ""), text: o.prev.text, state: "wrong" });
+    list.forEach((a, i) => {
+      let label;
+      if (i === 0) {
+        if (o.prev) label = a.isCorrect ? "수정 후 정답" : "이번 회차도 오답";
+        else label = a.isCorrect ? (o.kind === "writing" ? "쓴 답" : "고른 답") : "1차 오답";
+      } else {
+        label = a.isCorrect ? (i === 1 ? "수정 후 정답" : (i + 1) + "차 수정 후 정답") : (i + 1) + "차도 오답";
+      }
+      const state = a.isCorrect ? (i === 0 && !o.prev ? "ok" : "fixed") : "wrong";
+      rows.push({ label, text: grammarAttemptText(a), state });
+    });
+    if (o.next) rows.push({ label: o.next.label || ("다시 풀기" + (o.next.when ? " (" + o.next.when + ")" : "")), text: o.next.text, state: o.next.isCorrect ? "fixed" : "wrong" });
+    return `<div class="g-hist-chain">${rows.map((r) => `<div class="g-hist-try ${r.state}"><span class="g-hist-try-tag">${esc(r.label)}</span><span class="g-hist-try-text">${esc(r.text || "(답 없음)")}</span></div>`).join("")}</div>`;
+  }
+
+  function grammarRevisionInfo(history, idx, item) {
+    const qId = item.qId;
+    const e = history[idx];
+    let prev = null;
+    if (e && e.mode === "retry") {
+      for (let i = idx + 1; i < history.length; i++) {
+        const older = history[i];
+        const it = (older && Array.isArray(older.items) ? older.items : []).find((x) => x && x.qId === qId);
+        if (it && !it.isCorrect && !grammarFirstTryCorrect(it)) {
+          prev = { when: grammarWhen(older), text: grammarAttemptText(grammarLastAttempt(it)) };
+          break;
+        }
+      }
+    }
+    let next = null;
+    if (!item.isCorrect && e && e.mode !== "writing") {
+      for (let i = idx - 1; i >= 0; i--) {
+        const newer = history[i];
+        if (!newer || newer.mode !== "retry") continue;
+        const it = (Array.isArray(newer.items) ? newer.items : []).find((x) => x && x.qId === qId);
+        if (it) {
+          const la = grammarLastAttempt(it);
+          next = { when: grammarWhen(newer), text: grammarAttemptText(la), isCorrect: !!la.isCorrect };
+          break;
+        }
+      }
+    }
+    return { prev, next };
+  }
+
+  function grammarHistoryItemHtml(it, rev) {
+    const firstOk = grammarFirstTryCorrect(it);
+    const finalOk = !!it.isCorrect;
+    const fixed = finalOk && (!firstOk || !!(rev && rev.prev));
+    const everWrong = !firstOk || !finalOk || !!(rev && rev.prev);
+    const kind = it.kind === "writing" ? "writing" : "quiz";
+    const cls = firstOk ? "ok" : (finalOk ? "fixed" : "ng");
+    const markCls = firstOk ? "ok" : (finalOk ? "fixed" : "ng");
+    const markTxt = finalOk ? "O" : "X";
+    const chain = grammarChainHtml(grammarItemAttempts(it), { prev: rev && rev.prev, next: rev && rev.next, kind });
+    return `
+      <div class="g-hist-q ${cls}">
+        <div class="g-hist-q-head">
+          <span class="g-hist-mark ${markCls}">${markTxt}</span>
+          <span class="g-hist-topic">${esc(it.topic || "")}</span>
+          ${fixed ? `<span class="g-hist-fixed-chip">고침</span>` : ""}
+        </div>
+        <div class="g-hist-prompt">${esc(it.prompt || "")}</div>
+        ${chain}
+        ${!finalOk ? `<div class="g-hist-ans answer"><span class="g-hist-ans-label">정답</span><span class="g-hist-ans-value">${esc(it.correctText || "")}</span></div>` : ""}
+        ${everWrong && it.reason ? `<div class="g-hist-why">${esc(it.reason)}</div>` : ""}
+      </div>`;
+  }
+
+  function grammarHistoryEntryHtml(e, idx, history, open, filter) {
+    const items = Array.isArray(e.items) ? e.items : [];
+    const revMap = items.map((it) => grammarRevisionInfo(history, idx, it));
+    const everWrongFlags = items.map((it, i) => !grammarFirstTryCorrect(it) || !it.isCorrect || !!(revMap[i] && revMap[i].prev));
+    const wrongCount = everWrongFlags.filter(Boolean).length;
+    const finalCorrect = items.filter((it) => !!it.isCorrect).length;
+    const stillWrong = items.length - finalCorrect;
+    const fixedCount = items.filter((it, i) => !!it.isCorrect && (!grammarFirstTryCorrect(it) || !!(revMap[i] && revMap[i].prev))).length;
+    const total = items.length || (Number(e.total) || 0);
+    const time = formatGrammarTime(e.timestamp);
+    const mode = e.mode === "retry" ? "retry" : e.mode === "writing" ? "writing" : "full";
+    const modeLabel = mode === "retry" ? "틀린 문제 다시 풀기" : mode === "writing" ? "시제 영작" : "전체 퀴즈";
+    const shown = items.map((it, i) => ({ it, rev: revMap[i], everWrong: everWrongFlags[i] })).filter((p) => filter !== "wrong" || p.everWrong);
+    return `
+      <div class="g-hist-entry ${open ? "open" : ""}" data-ghentry="${esc(e.id)}">
+        <button type="button" class="g-hist-head" data-ghist="${esc(e.id)}" aria-expanded="${open ? "true" : "false"}">
+          <span class="g-hist-head-main">
+            <span class="g-hist-when">${esc(e.date || "")}${time ? ` <span class="g-hist-time">${esc(time)}</span>` : ""}</span>
+            <span class="g-hist-meta">
+              <span class="g-hist-mode ${mode}">${modeLabel}</span>
+              <span class="g-hist-badge good${stillWrong === 0 ? " perfect" : ""}">${finalCorrect} / ${total} 맞음</span>
+              <span class="g-hist-badge bad${stillWrong === 0 ? " zero" : ""}">${stillWrong}개 틀림</span>
+              ${fixedCount ? `<span class="g-hist-badge fix">${fixedCount}개 고침</span>` : ""}
+            </span>
+          </span>
+          <span class="g-hist-caret" aria-hidden="true">${open ? "▾" : "▸"}</span>
+        </button>
+        ${open ? `
+        <div class="g-hist-detail">
+          <div class="g-hist-filters">
+            <button type="button" class="g-hist-filter ${filter === "all" ? "active" : ""}" data-ghfilter="all">전체 (${items.length})</button>
+            <button type="button" class="g-hist-filter ${filter === "wrong" ? "active" : ""}" data-ghfilter="wrong">틀린 것만 (${wrongCount})</button>
+          </div>
+          <div class="g-hist-items">
+            ${shown.length === 0 ? `<div class="empty-state">${filter === "wrong" ? "이 회차는 틀린 문제가 없어요." : "저장된 문항이 없어요."}</div>` : shown.map((p) => grammarHistoryItemHtml(p.it, p.rev)).join("")}
+          </div>
+        </div>` : ""}
+      </div>`;
+  }
+
+  function grammarHistoryHtml() {
+    const history = loadGrammarHistory();
+    const stats = lsGet("msp_grammar_quiz_stats", null);
+    if (!history.length) {
+      if (stats && typeof stats === "object" && (Number(stats.attempts) || 0) > 0) {
+        return `
+          <div class="g-hist-empty" id="grammarHistoryEmpty">
+            <div class="g-hist-empty-main">이전 누적 ${Number(stats.attempts) || 0}회 · 최근 ${esc(stats.lastDate || "-")} ${Number(stats.lastCorrect) || 0}/${Number(stats.lastTotal) || 0}는 총점만 저장됐어요.</div>
+            <div class="g-hist-empty-sub">문제별 고른 답·정답·이유는 다음 퀴즈부터 여기에 기록돼요.</div>
+          </div>`;
+      }
+      return `
+        <div class="g-hist-empty" id="grammarHistoryEmpty">
+          <div class="g-hist-empty-main">아직 푼 기록이 없어요.</div>
+          <div class="g-hist-empty-sub">퀴즈를 풀면 문제별로 고른 답·정답·이유가 여기에 기록돼요.</div>
+        </div>`;
+    }
+    const openId = grammarSession.histOpenId === null ? history[0].id : grammarSession.histOpenId;
+    const filter = grammarSession.histFilter === "wrong" ? "wrong" : "all";
+    const quizEntries = history.filter((e) => e.mode !== "writing").length;
+    const legacyCount = history.length < GRAMMAR_HISTORY_MAX && stats ? Math.max(0, (Number(stats.attempts) || 0) - quizEntries) : 0;
+    return `
+      <div class="g-hist-note">날짜를 누르면 문제별로 고른 답·쓴 답을 볼 수 있어요. <span class="g-legend"><span class="g-legend-wrong">빨강=오답</span> · <span class="g-legend-fixed">파랑=고쳐서 맞힘</span> · <span class="g-legend-ok">초록=한 번에 맞힘</span></span></div>
+      ${legacyCount > 0 ? `<div class="g-hist-legacy">그 이전 누적 ${legacyCount}회는 총점만 저장돼 있어요.</div>` : ""}
+      <div class="g-hist-list">${history.map((e, i) => grammarHistoryEntryHtml(e, i, history, e.id === openId, filter)).join("")}</div>`;
+  }
+
+  // ---------- 화면 ----------
   function grammarConceptHtml() {
     return GRAMMAR_CONCEPTS.map((c) => `
       <div class="g-concept">
@@ -1933,6 +2354,7 @@
     if (grammarSession.done) {
       const correct = grammarScore();
       const wrong = order.filter((qi) => grammarSession.picks[qi] !== GRAMMAR_QUIZ[qi].a);
+      const fixed = order.filter((qi) => grammarSession.picks[qi] === GRAMMAR_QUIZ[qi].a && grammarQuizLog(qi).length > 1).length;
       const pct = total ? Math.round((correct / total) * 100) : 0;
       const cheer = pct === 100 ? "완벽해! 이제 이 유형은 안 틀리겠는데?" : pct >= 80 ? "아주 좋아! 거의 다 잡았어." : pct >= 50 ? "조금만 더! 틀린 문제만 다시 풀어 보자." : "괜찮아, 핵심 개념 다시 보고 한 번 더 해보자.";
       const stats = lsGet("msp_grammar_quiz_stats", null);
@@ -1940,54 +2362,135 @@
         <div class="gq-result">
           <div class="gq-score">${correct}<span> / ${total}</span></div>
           <div class="gq-result-msg">${esc(cheer)}</div>
+          ${fixed ? `<div class="gq-stats">다시 골라서 고친 문제 ${fixed}개</div>` : ""}
           ${stats ? `<div class="gq-stats">지금까지 ${Number(stats.attempts) || 1}번 풀었어 · 최근 기록 ${Number(stats.lastCorrect) || 0} / ${Number(stats.lastTotal) || total}</div>` : ""}
-          ${wrong.length ? `<div class="gq-wrong-list">${wrong.map((qi) => `<div class="gq-wrong-row"><span class="gq-wrong-topic">${esc(GRAMMAR_QUIZ[qi].topic)}</span>${esc(GRAMMAR_QUIZ[qi].q)} → <b>${esc(GRAMMAR_QUIZ[qi].opts[GRAMMAR_QUIZ[qi].a])}</b></div>`).join("")}</div>` : ""}
+          ${wrong.length ? `<div class="gq-wrong-list">${wrong.map((qi) => {
+            const q = GRAMMAR_QUIZ[qi];
+            const log = grammarQuizLog(qi);
+            const last = log.length ? log[log.length - 1] : null;
+            return `<div class="gq-wrong-row"><span class="gq-wrong-topic">${esc(q.topic)}</span>${esc(q.q)} → <b class="g-text-ok">${esc(q.opts[q.a])}</b>${last ? ` <span class="g-text-wrong">내 답: ${esc(grammarAttemptText(last))}</span>` : ""}</div>`;
+          }).join("")}</div>` : ""}
           <div class="gq-actions">
             ${wrong.length ? `<button type="button" class="btn-primary" id="gqWrongOnly">틀린 문제만 다시 풀기 (${wrong.length})</button>` : ""}
             <button type="button" class="btn-secondary" id="gqAll">전체 다시 풀기</button>
+            <button type="button" class="btn-secondary" id="gqViewHistory">이번 풀이 기록 보기</button>
           </div>
         </div>`;
     }
     const qi = order[grammarSession.idx];
     const q = GRAMMAR_QUIZ[qi];
-    const picked = grammarSession.picks[qi];
-    const answered = picked !== undefined;
+    const log = grammarQuizLog(qi);
+    const answered = log.length > 0;
+    const last = answered ? log[log.length - 1] : null;
+    const retrying = !!grammarSession.retrying[qi];
+    const showFeedback = answered && !retrying;
+    const picked = last ? last.index : undefined;
+    const corrected = showFeedback && last.isCorrect && log.length > 1;
     return `
       <div class="gq-head">
         <span class="badge">${esc(q.topic)}</span>
         <span class="gq-progress">${grammarSession.idx + 1} / ${total}</span>
       </div>
       <div class="gq-q">${esc(q.q)}</div>
+      ${retrying ? `<div class="gq-retry-note">1차 오답: <b class="g-text-wrong">${esc(grammarAttemptText(last))}</b> · 다시 골라 보세요!</div>` : ""}
       <div class="gq-opts">
         ${q.opts.map((op, oi) => {
           let cls = "gq-opt";
-          if (answered) cls += oi === q.a ? " correct" : (oi === picked ? " wrong" : "");
-          return `<button type="button" class="${cls}" data-qopt="${oi}"${answered ? " disabled" : ""}>${esc(op)}</button>`;
+          if (showFeedback) {
+            if (oi === q.a) cls += picked === q.a ? (corrected ? " corrected" : " correct") : " correct";
+            else if (oi === picked) cls += " wrong";
+          }
+          return `<button type="button" class="${cls}" data-qopt="${oi}"${answered && !retrying ? " disabled" : ""}><span class="gq-num">${GRAMMAR_CIRCLED[oi] || (oi + 1)}</span> ${esc(op)}</button>`;
         }).join("")}
       </div>
-      ${answered ? `
-        <div class="gq-feedback ${picked === q.a ? "ok" : "ng"}">
-          <div class="gq-verdict">${picked === q.a ? "⭕ 정답!" : "❌ 아쉬워! 정답은 <b>" + esc(q.opts[q.a]) + "</b>"}</div>
+      ${showFeedback ? `
+        <div class="gq-feedback ${last.isCorrect ? "ok" : "ng"}">
+          ${(log.length > 1 || !last.isCorrect) ? grammarChainHtml(log, { kind: "quiz" }) : ""}
+          <div class="gq-verdict">${last.isCorrect ? (corrected ? "⭕ 수정 후 정답! 👍" : "⭕ 정답!") : "❌ 아쉬워! 정답은 <b class=\"g-text-ok\">" + esc(q.opts[q.a]) + "</b>"}</div>
           <div class="gq-why">${esc(q.why)}</div>
         </div>
-        <button type="button" class="btn-primary" id="gqNext" style="width:100%;">${grammarSession.idx < total - 1 ? "다음 문제 →" : "결과 보기"}</button>
-      ` : ""}
+        ${last.isCorrect
+          ? `<button type="button" class="btn-primary" id="gqNext" style="width:100%;">${grammarSession.idx < total - 1 ? "다음 문제 →" : "결과 보기"}</button>`
+          : `<div class="gq-actions" style="margin-top:0;">
+              <button type="button" class="btn-primary" id="gqRetryPick">다시 골라 보기</button>
+              <button type="button" class="btn-secondary" id="gqNext">${grammarSession.idx < total - 1 ? "다음 문제 →" : "결과 보기"}</button>
+            </div>`}
+      ` : retrying ? `<button type="button" class="btn-secondary" id="gqNext" style="width:100%;">${grammarSession.idx < total - 1 ? "그냥 다음 문제 →" : "그냥 결과 보기"}</button>` : ""}
+    `;
+  }
+
+  function grammarWritingHtml() {
+    const total = GRAMMAR_WRITING.length;
+    if (grammarWrite.done) {
+      const items = GRAMMAR_WRITING.map(grammarWriteItem);
+      const correct = items.filter((it) => it.isCorrect).length;
+      const fixed = items.filter((it) => it.isCorrect && !it.firstTryCorrect).length;
+      const wrong = items.filter((it) => !it.isCorrect);
+      const pct = total ? Math.round((correct / total) * 100) : 0;
+      const cheer = pct === 100 ? "완벽해! 시제 영작까지 다 잡았어." : pct >= 75 ? "아주 좋아! 틀린 문장만 다시 써 보자." : pct >= 50 ? "조금만 더! 이유를 읽고 다시 써 보자." : "괜찮아, 핵심 개념 다시 보고 한 번 더 해보자.";
+      return `
+        <div class="gq-result">
+          <div class="gq-score">${correct}<span> / ${total}</span></div>
+          <div class="gq-result-msg">${esc(cheer)}</div>
+          ${fixed ? `<div class="gq-stats">처음에 틀려서 고친 문장 ${fixed}개</div>` : ""}
+          ${wrong.length ? `<div class="gq-wrong-list">${wrong.map((it) => `<div class="gq-wrong-row"><span class="gq-wrong-topic">${esc(it.topic)}</span>${esc(it.prompt)} → <b class="g-text-ok">${esc(it.correctText)}</b></div>`).join("")}</div>` : ""}
+          <div class="gq-actions">
+            <button type="button" class="btn-primary" id="gwAll">전체 다시 쓰기</button>
+            <button type="button" class="btn-secondary" id="gwViewHistory">이번 풀이 기록 보기</button>
+          </div>
+        </div>`;
+    }
+    const q = GRAMMAR_WRITING[grammarWrite.idx];
+    const log = grammarWriteLog(q.id);
+    const last = log.length ? log[log.length - 1] : null;
+    const showFeedback = log.length > 0 && !grammarWrite.editing;
+    const inputVal = showFeedback ? "" : grammarWrite.draft;
+    const nextLabel = grammarWrite.idx < total - 1 ? "다음 문제 →" : "결과 보기";
+    return `
+      <div class="gq-head">
+        <span class="badge">${esc(q.topic)}</span>
+        <span class="gq-progress">${grammarWrite.idx + 1} / ${total}</span>
+      </div>
+      <div class="gw-ko">${esc(q.ko)}</div>
+      <div class="gq-q">${esc(q.en)} <span class="gw-hint">(${esc(q.hint)})</span></div>
+      ${showFeedback ? `
+        <div class="gq-feedback ${last.isCorrect ? "ok" : "ng"}">
+          ${grammarChainHtml(log, { kind: "writing" })}
+          <div class="gq-verdict">${last.isCorrect ? (log.length > 1 ? "⭕ 수정 후 정답! 👍" : "⭕ 정답!") : "❌ 아쉬워! 정답은 <b class=\"g-text-ok\">" + esc(q.answer) + "</b>"}</div>
+          <div class="gq-why">${esc(last.why || q.why)}</div>
+        </div>
+        <div class="gq-actions" style="margin-top:0;">
+          ${last.isCorrect
+            ? `<button type="button" class="btn-primary" id="gwNext">${nextLabel}</button>`
+            : `<button type="button" class="btn-primary" id="gwRetry">다시 써서 확인하기</button>
+               <button type="button" class="btn-secondary" id="gwNext">${nextLabel}</button>`}
+        </div>
+      ` : `
+        ${log.length ? `<div class="gw-prev">${grammarChainHtml(log, { kind: "writing" })}</div>` : ""}
+        <input type="text" class="form-control gw-input" id="gwInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="영어로 써 보세요" value="${esc(inputVal)}">
+        <button type="button" class="btn-primary" id="gwCheck" style="width:100%; margin-top:8px;">확인</button>
+      `}
     `;
   }
 
   function grammarCardHtml() {
     if (grammarSession.view === "quiz" && !grammarSession.order) grammarStartQuiz(false);
+    const view = grammarSession.view;
+    const body = view === "quiz" ? grammarQuizHtml() : view === "writing" ? grammarWritingHtml() : view === "history" ? grammarHistoryHtml() : grammarConceptHtml();
     return `
       <div class="card" id="grammarCard" style="margin-bottom:12px;">
         <div class="card-head">
           <h2 class="card-title">영어 문법 콕콕</h2>
           <span class="card-sub">쉽게 보고, 바로 풀어 보자</span>
         </div>
-        <div class="pill-tabs" style="margin-bottom:10px;">
-          <button type="button" class="pill-tab ${grammarSession.view === "concept" ? "active" : ""}" data-gview="concept">핵심 개념</button>
-          <button type="button" class="pill-tab ${grammarSession.view === "quiz" ? "active" : ""}" data-gview="quiz">퀴즈 풀기</button>
+        <div class="pill-tabs g-tabs" style="margin-bottom:8px;">
+          <button type="button" class="pill-tab ${view === "concept" ? "active" : ""}" data-gview="concept">핵심 개념</button>
+          <button type="button" class="pill-tab ${view === "quiz" ? "active" : ""}" data-gview="quiz">퀴즈</button>
+          <button type="button" class="pill-tab ${view === "writing" ? "active" : ""}" data-gview="writing">시제 영작</button>
+          <button type="button" class="pill-tab ${view === "history" ? "active" : ""}" data-gview="history">풀이 기록</button>
         </div>
-        <div id="grammarCoachBody">${grammarSession.view === "quiz" ? grammarQuizHtml() : grammarConceptHtml()}</div>
+        ${grammarSummaryHtml()}
+        <div id="grammarCoachBody">${body}</div>
       </div>`;
   }
 
@@ -1995,18 +2498,38 @@
     wrap.querySelectorAll("[data-gview]").forEach((b) => {
       b.onclick = () => { grammarSession.view = b.dataset.gview; renderReview(); };
     });
+
+    // 객관식: 보기 선택 (오답이면 '다시 골라 보기'로 같은 문제를 수정 제출)
     wrap.querySelectorAll("[data-qopt]").forEach((b) => {
       b.onclick = () => {
         const qi = grammarSession.order[grammarSession.idx];
-        if (grammarSession.picks[qi] !== undefined) return;
-        grammarSession.picks[qi] = Number(b.dataset.qopt);
+        const q = GRAMMAR_QUIZ[qi];
+        const log = grammarQuizLog(qi);
+        const blocked = log.length > 0 && (log[log.length - 1].isCorrect || !grammarSession.retrying[qi]);
+        if (blocked) return;
+        const oi = Number(b.dataset.qopt);
+        log.push({ n: log.length + 1, index: oi, text: q.opts[oi], isCorrect: oi === q.a });
+        grammarSession.picksLog[qi] = log;
+        grammarSession.picks[qi] = oi;
+        delete grammarSession.retrying[qi];
         renderReview();
       };
     });
+    const retryPick = wrap.querySelector("#gqRetryPick");
+    if (retryPick) retryPick.onclick = () => {
+      const qi = grammarSession.order[grammarSession.idx];
+      grammarSession.retrying[qi] = true;
+      renderReview();
+    };
     const next = wrap.querySelector("#gqNext");
     if (next) next.onclick = () => {
       if (grammarSession.idx < grammarSession.order.length - 1) grammarSession.idx += 1;
-      else { grammarSession.done = true; saveGrammarStats(); }
+      else {
+        grammarSession.done = true;
+        saveGrammarStats();
+        grammarSession.histOpenId = null;
+        grammarSession.histFilter = "all";
+      }
       renderReview();
       const card = document.getElementById("grammarCard");
       if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "start" });
@@ -2015,6 +2538,74 @@
     if (onlyWrong) onlyWrong.onclick = () => { grammarStartQuiz(true); renderReview(); };
     const again = wrap.querySelector("#gqAll");
     if (again) again.onclick = () => { grammarStartQuiz(false); renderReview(); };
+    const quizHistory = wrap.querySelector("#gqViewHistory");
+    if (quizHistory) quizHistory.onclick = () => { grammarSession.view = "history"; renderReview(); };
+
+    // 시제 영작
+    const gwInput = wrap.querySelector("#gwInput");
+    if (gwInput) {
+      gwInput.oninput = () => { grammarWrite.draft = gwInput.value; };
+      gwInput.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const c = document.getElementById("gwCheck"); if (c) c.click(); } };
+    }
+    const gwCheck = wrap.querySelector("#gwCheck");
+    if (gwCheck) gwCheck.onclick = () => {
+      const inp = wrap.querySelector("#gwInput");
+      const raw = inp ? inp.value : grammarWrite.draft;
+      if (!raw || !raw.trim()) { showToast("영어로 답을 써 주세요"); return; }
+      const q = GRAMMAR_WRITING[grammarWrite.idx];
+      const res = grammarGradeWriting(q, raw);
+      const log = grammarWriteLog(q.id).slice();
+      log.push({ n: log.length + 1, text: raw.trim().replace(/\s+/g, " "), isCorrect: !!res.correct, why: res.why || q.why });
+      grammarWrite.attempts[q.id] = log;
+      grammarWrite.draft = "";
+      grammarWrite.editing = false;
+      renderReview();
+    };
+    const gwRetry = wrap.querySelector("#gwRetry");
+    if (gwRetry) gwRetry.onclick = () => {
+      grammarWrite.editing = true;
+      grammarWrite.draft = "";
+      renderReview();
+      const inp = document.getElementById("gwInput");
+      if (inp && typeof inp.focus === "function") inp.focus();
+    };
+    const gwNext = wrap.querySelector("#gwNext");
+    if (gwNext) gwNext.onclick = () => {
+      if (grammarWrite.idx < GRAMMAR_WRITING.length - 1) {
+        grammarWrite.idx += 1;
+        grammarWrite.draft = "";
+        grammarWrite.editing = false;
+      } else {
+        grammarWrite.done = true;
+        saveGrammarWriting();
+        grammarSession.histOpenId = null;
+        grammarSession.histFilter = "all";
+      }
+      renderReview();
+      const card = document.getElementById("grammarCard");
+      if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "start" });
+    };
+    const gwAll = wrap.querySelector("#gwAll");
+    if (gwAll) gwAll.onclick = () => { grammarWriteRestart(); renderReview(); };
+    const gwHist = wrap.querySelector("#gwViewHistory");
+    if (gwHist) gwHist.onclick = () => { grammarSession.view = "history"; renderReview(); };
+
+    // 풀이 기록: 회차 접기/펼치기 · 전체/틀린 것만 필터
+    wrap.querySelectorAll("[data-ghist]").forEach((b) => {
+      b.onclick = () => {
+        const list = loadGrammarHistory();
+        const id = b.dataset.ghist;
+        const current = grammarSession.histOpenId === null ? (list[0] ? list[0].id : "") : grammarSession.histOpenId;
+        grammarSession.histOpenId = current === id ? "" : id;
+        renderReview();
+      };
+    });
+    wrap.querySelectorAll("[data-ghfilter]").forEach((b) => {
+      b.onclick = () => {
+        grammarSession.histFilter = b.dataset.ghfilter === "wrong" ? "wrong" : "all";
+        renderReview();
+      };
+    });
   }
 
   function reviewTitle(r) {
