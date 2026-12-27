@@ -296,6 +296,7 @@
   function closeModal() {
     document.getElementById("modalBackdrop").classList.remove("open");
     document.getElementById("modalBody").innerHTML = "";
+    maybeShowMomPopup();
   }
 
   function showConfirmModal(message, onConfirm) {
@@ -309,6 +310,74 @@
       body.querySelector("#confirmNoBtn").onclick = closeModal;
       body.querySelector("#confirmYesBtn").onclick = () => { closeModal(); onConfirm(); };
     });
+  }
+
+  // ---------- 💌 엄마의 한마디 큰 팝업 ----------
+  // 플래너를 켤 때마다(앱 열기·새로고침·PIN 해제 진입) 메시지가 비어 있지 않으면 화면 가운데에 크게 띄운다.
+  // 닫아도 기억하지 않고 이번에 열린 화면(메모리)에서만 닫힘 상태를 유지하므로, 다시 켜면 또 뜨고 같은 세션의 탭 이동에서는 또 뜨지 않는다.
+  const momPopupState = { open: false, dismissedKey: "", key: "", letter: null };
+
+  function momLetterText(l) {
+    return l && typeof l.text === "string" ? l.text.trim() : "";
+  }
+
+  function momLetterKey(l) {
+    const text = momLetterText(l);
+    if (!text) return "";
+    const raw = String((l && l.date) || "") + "|" + text;
+    let h = 5381;
+    for (let i = 0; i < raw.length; i++) h = ((h << 5) + h + raw.charCodeAt(i)) >>> 0;
+    return "v1_" + h.toString(36) + "_" + raw.length;
+  }
+
+  function momPopupShow(letter) {
+    const backdrop = document.getElementById("momPopupBackdrop");
+    if (!backdrop) return false;
+    const text = momLetterText(letter);
+    if (!text) return false;
+    document.getElementById("momPopupBody").textContent = text;
+    const dateEl = document.getElementById("momPopupDate");
+    if (dateEl) {
+      dateEl.textContent = letter.date ? formatKoreanDate(letter.date) : "";
+      dateEl.style.display = letter.date ? "block" : "none";
+    }
+    backdrop.classList.add("open");
+    document.body.classList.add("mom-popup-open");
+    momPopupState.open = true;
+    momPopupState.key = momLetterKey(letter);
+    momPopupState.letter = letter;
+    return true;
+  }
+
+  function momPopupClose(markRead) {
+    const backdrop = document.getElementById("momPopupBackdrop");
+    const wasOpen = momPopupState.open;
+    if (backdrop) backdrop.classList.remove("open");
+    document.body.classList.remove("mom-popup-open");
+    if (momPopupState.key) momPopupState.dismissedKey = momPopupState.key;
+    momPopupState.open = false;
+    momPopupState.letter = null;
+    if (markRead && wasOpen) {
+      const l = lsGet("msp_mom_letter", { text: "", date: "", read: false });
+      if (momLetterText(l) && !l.read) {
+        l.read = true;
+        safeSave("msp_mom_letter", l, true);
+        if (state.activeTab === "today") renderToday();
+      }
+    }
+  }
+
+  // force=true: 오늘 탭의 '크게 다시 보기'처럼 사용자가 직접 다시 열 때
+  function maybeShowMomPopup(force) {
+    if (momPopupState.open) return false;
+    const letter = lsGet("msp_mom_letter", { text: "", date: "", read: false });
+    const key = momLetterKey(letter);
+    if (!key) return false;
+    if (!force && momPopupState.dismissedKey === key) return false;
+    if (document.hidden) return false;
+    const modal = document.getElementById("modalBackdrop");
+    if (!force && modal && modal.classList.contains("open")) return false; // 다른 창을 닫으면 그때 띄운다
+    return momPopupShow(letter);
   }
 
   function getDailyQuote() {
@@ -331,6 +400,48 @@
   }
 
   // ---------- Day Data ----------
+  // 주간 계획의 자동 항목이 연결된 학원 역할 (휴강일·한우리 규칙에 사용)
+  const ACADEMY_ROLE_BY_LINKED = { math: "math", eng_online: "eng", essay: "essay", visit: "vkor" };
+
+  function getAcademyForDateByRole(role, dateKey) {
+    const term = getActiveTermForDate(dateKey);
+    const all = lsGet("msp_academies", []);
+    const main = term === "vacation" ? "vac_" : "acad_";
+    const other = term === "vacation" ? "acad_" : "vac_";
+    return all.find((a) => a.id === main + role) || all.find((a) => a.id === other + role) || null;
+  }
+
+  function isAcademyCancelledOn(dateKey, role) {
+    const acad = getAcademyForDateByRole(role, dateKey);
+    const ex = acad && acad.exceptions && acad.exceptions[dateKey];
+    return !!(ex && ex.type === "cancel");
+  }
+
+  // 주간 계획에서 날짜별 목록으로 자동으로 옮겨지는 항목인지 (사용자가 직접 추가한 항목은 linkedPlanId가 없음)
+  function isAutoPlanItem(item) {
+    return !!(item && item.linkedPlanId && String(item.id || "").indexOf("plan_") === 0);
+  }
+
+  // 한우리(독서논술) 숙제는 오늘 탭에 매일 자동으로 반복하지 않는다.
+  // 알림톡 숙제는 플래너 → 학원 숙제 → 한우리 탭에서 보고 체크하고, 주간 계획표에는 그대로 남는다.
+  // 이미 체크한 기록(done)과 사용자가 직접 추가한 항목은 그대로 둔다.
+  function isHiddenAutoEssayItem(item) {
+    return !!(item && item.linkedType === "essay" && !item.done && (isAutoPlanItem(item) || item.linkedNoticeId));
+  }
+
+  // 휴강일(exceptions cancel)에는 그 학원의 자동 항목이 오늘 탭에 뜨지 않는다 (이미 체크한 기록은 보존).
+  function isHiddenAutoAcademyItem(item, dateKey) {
+    if (!item || item.done) return false;
+    const role = ACADEMY_ROLE_BY_LINKED[item.linkedType || ""];
+    if (!role) return false;
+    if (!isAutoPlanItem(item) && !item.linkedNoticeId) return false;
+    return isAcademyCancelledOn(dateKey, role);
+  }
+
+  function isAutoItemHiddenOn(item, dateKey) {
+    return isHiddenAutoEssayItem(item) || isHiddenAutoAcademyItem(item, dateKey);
+  }
+
   function ensureDayData(dateKey) {
     const existing = lsGet("msp_day_" + dateKey, null);
     if (existing && Array.isArray(existing.items)) return existing;
@@ -345,6 +456,9 @@
     const items = [];
     dayPlan.forEach((p, idx) => {
       if (p.linkedType === "visit" && !visitHasRemaining) return;
+      if (p.linkedType === "essay") return; // 한우리 숙제는 학원 숙제 → 한우리 탭 전용
+      const role = ACADEMY_ROLE_BY_LINKED[p.linkedType || ""];
+      if (role && isAcademyCancelledOn(dateKey, role)) return; // 학원 휴강일에는 그 학원 자동 항목을 넣지 않는다
       items.push({
         id: "plan_" + p.id,
         title: resolvePlanTitle(p),
@@ -414,7 +528,8 @@
     }
 
     const dayData = ensureDayData(TODAY_KEY);
-    const items = dayData.items || [];
+    // 자동으로 끼워진 한우리 숙제(미완료)와 휴강일 학원 자동 항목(미완료)은 오늘 탭에 보여주지 않는다 (기록 자체는 보존)
+    const items = (dayData.items || []).filter((i) => !isAutoItemHiddenOn(i, TODAY_KEY));
 
     // 오늘의 필수 공부만 달성률에 포함 (주간 숙제·선택 학습 제외)
     const todayRequired = items.filter((i) => i.bucket === "today" && !i.optional);
@@ -1516,32 +1631,6 @@
     }
   }
 
-  function addEssayHwToToday(notice) {
-    const hws = (notice && notice.homeworks) || [];
-    if (!hws.length) return;
-    const dayData = ensureDayData(TODAY_KEY);
-    const essayName = getAcademyName("essay", "독서논술");
-    let added = false;
-    hws.forEach((h) => {
-      if (dayData.items.some((it) => it.linkedType === "essay" && it.linkedNoticeId === notice.id && it.linkedHwId === h.id)) return;
-      dayData.items.push({
-        id: uid("t"),
-        title: h.text,
-        subject: "독서논술",
-        bucket: "week",
-        optional: false,
-        done: !!h.done,
-        doneAt: h.done ? new Date().toISOString() : "",
-        memo: `${essayName} · ${notice.topic}`,
-        linkedType: "essay",
-        linkedNoticeId: notice.id,
-        linkedHwId: h.id
-      });
-      added = true;
-    });
-    if (added) safeSave("msp_day_" + TODAY_KEY, dayData, true);
-  }
-
   function renderEssayHw(wrap) {
     const list = lsGet("msp_essay_notices", []);
     const essayName = getAcademyName("essay", "독서논술");
@@ -1589,9 +1678,8 @@
       const all = lsGet("msp_essay_notices", []);
       all.unshift(notice);
       if (!safeSave("msp_essay_notices", all)) return;
-      addEssayHwToToday(notice);
       renderEssayHw(wrap);
-      showToast(`안내문 등록 완료${p.homeworks.length ? ` · 숙제 ${p.homeworks.length}개를 이번 주 숙제에 추가했어요` : ""}`);
+      showToast(`안내문 등록 완료${p.homeworks.length ? ` · 숙제 ${p.homeworks.length}개는 ${getAcademyName("essay", "독서논술")} 숙제 목록에서 확인해요` : ""}`);
     };
     wrap.querySelectorAll("[data-eshw]").forEach((b) => {
       b.onclick = () => {
@@ -1856,7 +1944,7 @@
       title: "③ 조동사 과거 & 강한 추측",
       pages: "26~27쪽",
       lines: [
-        `<code>should have p.p.</code>(~했어야 했는데 후회) / <code>shouldn't have p.p.</code>(~하지 말았어야 했는데)<span class="g-ex"><code>I should have called you last night.</code></span>`,
+        `<code>should have p.p.</code>(~했어야 했는데 후회) / <code>shouldn't have p.p.</code>(~하지 말았어야 했는데)<span class="g-ex"><code>I should have called you last night.</code></span><span class="g-ex"><code>should</code> 뒤에는 항상 <code>have</code>! <code>should had called</code> X → <code>should have called</code> O</span>`,
         `<code>can't</code>(~일 리가 없다, 강한 부정 추측) vs <code>may not</code>(~아닐지도 모른다)`,
         `조동사 기본 규칙: <code>can speak</code> (<code>can speaks</code> X), <code>Emma doesn't have to</code> (<code>don't</code> X)`
       ]
@@ -1870,6 +1958,10 @@
       ]
     }
   ];
+
+  // 객관식 퀴즈 문제은행 — gq01~gq15는 기본 세트(전체 15문항), gq16~는 같은 토픽을 다양한 문장으로 묻는 변형 문항(적응형 새 세트)
+  const GRAMMAR_QUIZ_BASE_COUNT = 15;
+  const GRAMMAR_WRITING_BASE_COUNT = 8;
 
   const GRAMMAR_QUIZ = [
     { id: "gq01", topic: "had better", q: "You had better ____ the file before you close it.", opts: ["save", "to save", "saving", "saves"], a: 0, why: "had better는 should와 같은 조동사! 뒤에는 무조건 동사원형이야 (to도 -ing도 X)." },
@@ -1886,10 +1978,93 @@
     { id: "gq12", topic: "조동사 규칙", q: "다음 중 옳은 문장은?", opts: ["He can speaks English.", "He cans speak English.", "He can speak English."], a: 2, why: "조동사 뒤는 무조건 동사원형! can은 항상 can." },
     { id: "gq13", topic: "by / until", q: "Please finish the report ____ 5 p.m. (5시까지 끝내기)", opts: ["by", "until", "since"], a: 0, why: "마감·기한은 by! ~까지 쭉 계속하는 상태는 until." },
     { id: "gq14", topic: "현재완료 경험", q: "다음 중 현재완료가 '경험'을 나타내는 문장은?", opts: ["I have lost my key.", "She has visited Jeju twice.", "He has lived here since 2020."], a: 1, why: "twice·ever·never는 현재완료 '경험' 신호어!" },
-    { id: "gq15", topic: "yesterday", q: "I ____ my homework yesterday.", opts: ["have finished", "finished", "have finish"], a: 1, why: "yesterday 같은 과거 시점이 있으면 현재완료 불가 → 과거형!" }
+    { id: "gq15", topic: "yesterday", q: "I ____ my homework yesterday.", opts: ["have finished", "finished", "have finish"], a: 1, why: "yesterday 같은 과거 시점이 있으면 현재완료 불가 → 과거형!" },
+    // ---- had better ----
+    { id: "gq16", topic: "had better", q: "You had better ____ an umbrella. It looks like rain.", opts: ["take", "to take", "taking"], a: 0, why: "had better는 '~하는 게 좋겠어' → 뒤에는 무조건 동사원형 take! (to도 -ing도 X)" },
+    { id: "gq17", topic: "had better", q: "You had better ____ late again.", opts: ["not be", "not to be", "don't be"], a: 0, why: "had better 부정은 had better not + 동사원형! (not to be X, don't be X)" },
+    { id: "gq18", topic: "had better", q: "다음 중 어법에 맞는 문장은?", opts: ["You had better to see a doctor.", "You had better see a doctor.", "You had better seeing a doctor."], a: 1, why: "had better 뒤에는 항상 동사원형! to부정사도 -ing도 아니에요." },
+    // ---- be used to ----
+    { id: "gq19", topic: "be used to", q: "She is used to ____ in a noisy place.", opts: ["study", "studying", "to study"], a: 1, why: "be used to는 '~에 익숙하다' → to가 전치사라서 뒤에는 -ing! (studying)" },
+    { id: "gq20", topic: "be used to", q: "I'm not used to ____ spicy food.", opts: ["eat", "eating", "ate"], a: 1, why: "be used to(~에 익숙하다) 뒤에는 -ing! → eating" },
+    { id: "gq21", topic: "be used to", q: "다음 중 '나는 일찍 일어나는 것에 익숙하다'를 바르게 쓴 문장은?", opts: ["I used to get up early.", "I am used to getting up early.", "I am used to get up early."], a: 1, why: "'~에 익숙하다'는 be used to + -ing! used to + 원형은 '옛날에 ~하곤 했다'." },
+    // ---- used to ----
+    { id: "gq22", topic: "used to", q: "I ____ play the piano, but I don't now.", opts: ["used to", "am used to", "use to"], a: 0, why: "'옛날에 ~하곤 했다'는 used to + 동사원형! (use to X)" },
+    { id: "gq23", topic: "used to", q: "My brother didn't ____ like vegetables.", opts: ["used to", "use to", "using to"], a: 1, why: "부정문은 didn't use to + 동사원형! did 뒤에는 used가 아니라 use." },
+    { id: "gq24", topic: "used to", q: "There ____ a small bakery here, but it closed last year.", opts: ["used to be", "used to was", "is used to be"], a: 0, why: "used to 뒤에는 동사원형 be! '여기에 빵집이 있곤 했다' → used to be." },
+    // ---- let ----
+    { id: "gq25", topic: "let", q: "My mom let me ____ TV after dinner.", opts: ["watch", "to watch", "watching"], a: 0, why: "let + 사람 + 동사원형 (허락하다)! → let me watch" },
+    { id: "gq26", topic: "let", q: "Will you let me ____ your phone for a minute?", opts: ["use", "to use", "using"], a: 0, why: "let + 사람 + 동사원형 → let me use!" },
+    { id: "gq27", topic: "let", q: "다음 중 어법에 맞는 문장은?", opts: ["She let him to go home.", "She let him go home.", "She let him going home."], a: 1, why: "let + 사람 + 동사원형! to도 -ing도 아니에요." },
+    // ---- make ----
+    { id: "gq28", topic: "make", q: "The sad movie made us ____.", opts: ["cry", "to cry", "crying"], a: 0, why: "make + 사람 + 동사원형 (시키다)! → made us cry" },
+    { id: "gq29", topic: "make", q: "My dad made me ____ my room before dinner.", opts: ["clean", "to clean", "cleaning"], a: 0, why: "make + 사람 + 동사원형 → made me clean" },
+    { id: "gq30", topic: "make", q: "다음 중 어법에 맞는 문장은?", opts: ["His joke made everyone to laugh.", "His joke made everyone laughing.", "His joke made everyone laugh."], a: 2, why: "make + 사람 + 동사원형! (to부정사·-ing X)" },
+    // ---- expect ----
+    { id: "gq31", topic: "expect", q: "I expect you ____ on time.", opts: ["be", "to be", "being"], a: 1, why: "expect + 사람 + to부정사 (~하기를 바라다) → expect you to be" },
+    { id: "gq32", topic: "expect", q: "My parents expect me ____ good grades.", opts: ["get", "getting", "to get"], a: 2, why: "expect + 사람 + to + 동사원형! → expect me to get" },
+    { id: "gq33", topic: "expect", q: "다음 중 어법에 맞는 문장은?", opts: ["She expected him to call her.", "She expected him call her.", "She expected him calling her."], a: 0, why: "expect + 사람 + to부정사! → expected him to call" },
+    // ---- lie / lay ----
+    { id: "gq34", topic: "lie / lay", q: "My dog likes to ____ in the sun.", opts: ["lie", "lay", "lain"], a: 0, why: "목적어 없이 '눕다' → lie! lay는 뒤에 목적어가 필요한 '놓다'." },
+    { id: "gq35", topic: "lie / lay", q: "Don't ____ on the cold floor.", opts: ["lie", "lay", "lain"], a: 0, why: "목적어 없는 '눕다'는 lie! (lay는 '놓다')" },
+    { id: "gq36", topic: "lie / lay", q: "I'm tired. I want to ____ down for a while.", opts: ["lie", "lay", "lain"], a: 0, why: "'눕다'는 목적어 없이 lie! lie down(~눕다)으로 자주 써요. lay는 '놓다'라서 목적어가 필요해요." },
+    // ---- 전치사 ----
+    { id: "gq37", topic: "전치사", q: "We arrived ____ the bus stop at seven.", opts: ["at", "in", "to"], a: 0, why: "도착하다는 arrive at(좁은 장소)/arrive in(도시·나라)! to는 쓰지 않아요." },
+    { id: "gq38", topic: "전치사", q: "The students participated ____ the science fair.", opts: ["in", "at", "to"], a: 0, why: "participate는 in이 꼭 필요해요! participate in (~에 참여하다)" },
+    { id: "gq39", topic: "전치사", q: "다음 중 어법에 맞는 문장은?", opts: ["He entered into the classroom.", "He entered the classroom.", "He entered in the classroom."], a: 1, why: "enter는 '~에 들어가다' → 전치사 없이 바로 목적어! (enter into X)" },
+    // ---- explain ----
+    { id: "gq40", topic: "explain", q: "The teacher explained ____.", opts: ["us the rule", "the rule to us", "us to the rule"], a: 1, why: "explain은 'explain A to B'! (explain us the rule X)" },
+    { id: "gq41", topic: "explain", q: "다음 중 어법에 맞는 문장은?", opts: ["She explained me the answer.", "She explained the answer me.", "She explained the answer to me."], a: 2, why: "explain은 4형식(사람+사물)으로 못 써요 → explain the answer to me!" },
+    { id: "gq42", topic: "explain", q: "I explained the problem ____ my teacher.", opts: ["to", "for", "at"], a: 0, why: "explain A to B! 설명을 듣는 사람은 to로 연결해요." },
+    // ---- should have p.p. ----
+    { id: "gq43", topic: "should have p.p.", q: "I ____ for the test last night, but I watched TV instead.", opts: ["should study", "should have studied", "should had studied"], a: 1, why: "지난 일에 대한 후회 → should have p.p.! should 뒤에는 항상 have (had X)." },
+    { id: "gq44", topic: "should have p.p.", q: "You ____ so much yesterday. Now you have a stomachache.", opts: ["shouldn't have eaten", "shouldn't have eat", "shouldn't had eaten"], a: 0, why: "~하지 말았어야 했는데 후회 → shouldn't have p.p.! have 뒤에는 과거분사 eaten." },
+    { id: "gq45", topic: "should have p.p.", q: "다음 중 어법에 맞는 문장은?", opts: ["She should has called me.", "She should had called me.", "She should have called me."], a: 2, why: "should 뒤에는 had도 has도 못 와요! have 자체가 동사원형이라 무조건 should have + p.p." },
+    { id: "gq46", topic: "should have p.p.", q: "He ____ his homework before dinner, but he played games.", opts: ["should have finished", "should finished", "should have finish"], a: 0, why: "지난 일 후회 → should have p.p. finished! (have 뒤에는 과거분사)" },
+    { id: "gq47", topic: "should have p.p.", q: "I left my umbrella at home. I ____ it.", opts: ["should bring", "should have brought", "should have bring"], a: 1, why: "가져왔어야 했는데! → should have + 과거분사 brought! (should have bring X)" },
+    // ---- can't ----
+    { id: "gq48", topic: "can't", q: "She just ate lunch. She ____ be hungry now.", opts: ["can't", "may not", "shouldn't"], a: 0, why: "'~일 리가 없다' 강한 부정 추측 → can't! may not은 '~아닐지도 모른다'." },
+    { id: "gq49", topic: "can't", q: "다음 중 '그는 바쁠 리가 없다'를 바르게 쓴 문장은?", opts: ["He can't be busy.", "He can't busy.", "He doesn't can be busy."], a: 0, why: "can't + 동사원형! '~일 리가 없다' → He can't be busy." },
+    { id: "gq50", topic: "can't", q: "'~일 리가 없다'의 뜻으로 알맞은 것은?", opts: ["can't", "may not", "don't have to"], a: 0, why: "~일 리가 없다는 강한 부정 추측 → can't! don't have to는 '~할 필요 없다'." },
+    // ---- 조동사 규칙 ----
+    { id: "gq51", topic: "조동사 규칙", q: "Emma ____ do her homework today because it's Sunday.", opts: ["don't have to", "doesn't have to", "doesn't has to"], a: 1, why: "Emma는 3인칭 단수 → doesn't have to! (doesn't has to X)" },
+    { id: "gq52", topic: "조동사 규칙", q: "다음 중 옳은 문장은?", opts: ["She cans swim well.", "She can swims well.", "She can swim well."], a: 2, why: "조동사 뒤에는 무조건 동사원형! can은 항상 can(cans X), 뒤는 swim(swims X)." },
+    { id: "gq53", topic: "조동사 규칙", q: "You must ____ your homework before you play.", opts: ["finish", "to finish", "finishing"], a: 0, why: "must 같은 조동사 뒤에는 동사원형 finish! (to·-ing X)" },
+    // ---- by / until ----
+    { id: "gq54", topic: "by / until", q: "I waited for him ____ 9 p.m. (9시까지 계속 기다렸어)", opts: ["by", "until", "since"], a: 1, why: "'~까지 쭉 계속'하는 상태 → until! by는 '~까지 끝내기' 마감." },
+    { id: "gq55", topic: "by / until", q: "You have to submit the form ____ Friday. (금요일까지 제출 마감)", opts: ["until", "by", "since"], a: 1, why: "마감·기한은 by! until은 '계속'이에요." },
+    { id: "gq56", topic: "by / until", q: "다음 중 어법에 맞는 문장은?", opts: ["Please turn in your report by Monday.", "Please turn in your report until Monday.", "Please turn in your report since Monday."], a: 0, why: "제출 마감은 by! until은 '~까지 계속'할 때만 써요." },
+    // ---- 현재완료 경험 ----
+    { id: "gq57", topic: "현재완료 경험", q: "'나는 런던에 한 번도 가 본 적이 없어'를 영어로 하면?", opts: ["I have never been to London.", "I have ever been to London.", "I have not never been to London."], a: 0, why: "경험 '~해 본 적이 없다' → have never + p.p. been!" },
+    { id: "gq58", topic: "현재완료 경험", q: "____ you ever ____ a camel?", opts: ["Have / ridden", "Did / rode", "Have / rode"], a: 0, why: "경험 묻기 '~해 본 적 있니?' → Have you ever + 과거분사 ridden? (have 뒤에는 p.p.)" },
+    { id: "gq59", topic: "현재완료 경험", q: "She has ____ this movie three times.", opts: ["saw", "seen", "see"], a: 1, why: "three times(경험) → has + 과거분사 seen! (saw X)" },
+    // ---- 과거 시제 ----
+    { id: "gq60", topic: "과거 시제", q: "We ____ to the zoo last Sunday.", opts: ["go", "went", "have gone"], a: 1, why: "last Sunday처럼 과거 시점이 있으면 과거형 went! (현재완료 have gone X)" },
+    { id: "gq61", topic: "과거 시제", q: "He ____ his homework an hour ago.", opts: ["finishes", "finished", "has finished"], a: 1, why: "an hour ago는 과거 시점 → 과거형 finished!" },
+    { id: "gq62", topic: "과거 시제", q: "I ____ dinner at 7 o'clock last night.", opts: ["ate", "eaten", "have eaten"], a: 0, why: "last night이 있으면 과거형 ate! (eaten은 과거분사라 혼자 못 써요)" },
+    { id: "gq63", topic: "과거 시제", q: "다음 중 어법에 맞는 문장은?", opts: ["Did you saw him yesterday?", "Have you seen him yesterday?", "Did you see him yesterday?"], a: 2, why: "yesterday는 과거 시점 → Did you see ~? (did 뒤에는 동사원형, 현재완료 have seen은 yesterday와 못 써요)" },
+    // ---- 현재완료 결과 ----
+    { id: "gq64", topic: "현재완료 결과", q: "My brother ____ his glasses, so he can't read now.", opts: ["breaks", "broke", "has broken"], a: 2, why: "지금 안경을 못 쓰는 '결과' → 현재완료 has broken!" },
+    { id: "gq65", topic: "현재완료 결과", q: "The boy ____ his wallet. He can't buy lunch now.", opts: ["has lost", "loses", "has lose"], a: 0, why: "지금 점심을 못 사는 '결과' → has lost! has 뒤에는 과거분사." },
+    { id: "gq66", topic: "현재완료 결과", q: "Look! The window is open. Someone ____ it.", opts: ["has opened", "open", "has open"], a: 0, why: "지금 창문이 열려 있는 '결과' → has opened! (has 뒤에는 과거분사)" },
+    { id: "gq67", topic: "현재완료 결과", q: "다음 중 현재완료 '결과'를 나타내는 문장은?", opts: ["I have finished dinner, so I'm full now.", "My father visits Busan every summer.", "She has lived here for three years."], a: 0, why: "지금 배부른 '결과'! 두 번째는 습관, 세 번째는 '계속'이에요." },
+    // ---- 현재완료 계속 ----
+    { id: "gq68", topic: "현재완료 계속", q: "She ____ for the bus for 30 minutes.", opts: ["has waited", "waits", "has wait"], a: 0, why: "for 30 minutes(~동안 쭉) → 현재완료 계속 has waited!" },
+    { id: "gq69", topic: "현재완료 계속", q: "My brother ____ a fever since this morning.", opts: ["has", "has had", "have had"], a: 1, why: "since(~부터 쭉) → 현재완료 계속 has had! (have 동사의 과거분사도 had)" },
+    { id: "gq70", topic: "현재완료 계속", q: "We have lived in this house ____ ten years.", opts: ["for", "since", "by"], a: 0, why: "기간 '10년 동안' → for! since는 시작 시점(2020, Monday 등)에 써요." },
+    { id: "gq71", topic: "현재완료 계속", q: "다음 중 현재완료 '계속'을 나타내는 문장은?", opts: ["He has lost his bag.", "I have met the boy twice.", "She has studied here since 2022."], a: 2, why: "since 2022(~부터 지금까지 쭉)는 '계속'! 첫 번째는 결과, 두 번째는 경험이에요." },
+    // ---- 과거완료 ----
+    { id: "gq72", topic: "과거완료", q: "When we got to the theater, the movie ____.", opts: ["already started", "had already started", "has already started"], a: 1, why: "도착보다 더 먼저 시작한 일 → 과거완료 had already started!" },
+    { id: "gq73", topic: "과거완료", q: "I ____ the book before I watched the movie.", opts: ["had read", "have read", "had readed"], a: 0, why: "영화보다 먼저 읽은 일 → 과거완료 had read! (read-read-read: 과거분사도 read)" },
+    { id: "gq74", topic: "과거완료", q: "She couldn't get in because she ____ her key at home.", opts: ["left", "has left", "had left"], a: 2, why: "문 앞에 간 때보다 더 먼저 집에 둔 일 → 과거완료 had left!" },
+    { id: "gq75", topic: "과거완료", q: "By the time we arrived, the party ____.", opts: ["finished", "had finished", "has finished"], a: 1, why: "'우리가 도착한 때'보다 더 먼저 끝난 일 → 과거완료 had finished!" },
+    // ---- be going to ----
+    { id: "gq76", topic: "be going to", q: "Look at those dark clouds. It ____ rain.", opts: ["is going to", "are going to", "is going"], a: 0, why: "곧 일어날 일(예측) → is going to + 동사원형! It에는 is." },
+    { id: "gq77", topic: "be going to", q: "I ____ visit my grandmother this weekend.", opts: ["am going to", "is going to", "am going"], a: 0, why: "계획 → am going to + 동사원형! I에는 am." },
+    { id: "gq78", topic: "be going to", q: "They ____ be at home tomorrow.", opts: ["is going to", "are going to", "are going be"], a: 1, why: "They는 복수 → are going to + 동사원형! going 뒤에 to를 잊지 마세요." },
+    { id: "gq79", topic: "be going to", q: "다음 중 어법에 맞는 문장은?", opts: ["She is going to take the bus.", "She is going to takes the bus.", "She is be going to take the bus."], a: 0, why: "be동사(is) + going to + 동사원형! be를 두 번 쓰거나 takes처럼 -s를 붙이면 틀려요." }
   ];
 
-  // 시제 영작 – 짧은 빈칸 영작 8문항 (7가지 시제 유형)
+  // 시제 영작 문제은행 — gw01~gw08은 기본 세트(8문항), gw09~는 같은 시제 유형을 불규칙 과거분사·다른 동사로 반복하는 변형 문항(적응형 새 세트)
   const GRAMMAR_WRITING = [
     {
       id: "gw01", topic: "과거 시제", ko: "어제 숙제를 끝냈어.", en: "I ____ my homework yesterday.", hint: "finish",
@@ -1967,29 +2142,636 @@
     {
       id: "gw08", topic: "should have p.p.", ko: "너는 어젯밤에 나한테 전화했어야 했어.", en: "You ____ me last night.", hint: "call",
       answer: "should have called", accept: ["should have called", "you should have called"],
-      why: "지난 일에 대한 후회 → should have p.p. (should have called)!",
+      why: "지난 일에 대한 후회 → should have p.p. (should have called)! should 뒤에는 had도 has도 못 와요.",
       checks: [
         { re: /^should\s+(call|called)$|^you\s+should\s+(call|called)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have called!" },
-        { re: /^should\s+has\b|^should\s+had\b/, why: "should 뒤에는 항상 have! → should have called" },
-        { re: /should\s+have\s+call$/, why: "have 뒤에는 과거분사 called!" }
+        { re: /^should\s+(has|had)\b|^you\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have called" },
+        { re: /should\s+have\s+call$|should\s+have\s+calling$/, why: "have 뒤에는 과거분사 called! (~ed)" }
+      ]
+    },
+    // ---- 과거 시제 ----
+    {
+      id: "gw09", topic: "과거 시제", ko: "어젯밤에 할머니 댁에 갔어.", en: "I ____ to my grandmother's house last night.", hint: "go",
+      answer: "went", accept: ["went"],
+      why: "last night은 과거 시점 → 과거형 went! (go는 현재형, gone은 과거분사)",
+      checks: [
+        { re: /^(go|goes|gone|going)$/, why: "last night은 과거 시점 → 과거형 went! (go X, gone은 과거분사)" },
+        { re: /(have|has|had)\s+gone/, why: "last night이 있으면 현재완료 X → 과거형 went!" }
+      ]
+    },
+    {
+      id: "gw10", topic: "과거 시제", ko: "그녀는 어제 새 신발을 샀어.", en: "She ____ new shoes yesterday.", hint: "buy",
+      answer: "bought", accept: ["bought"],
+      why: "yesterday → 과거형 bought! (buy-bought-bought, buyed X)",
+      checks: [
+        { re: /^(buy|buys|buyed|buying)$/, why: "yesterday → 과거형 bought! buy-bought-bought (buyed X)" },
+        { re: /(has|have|had)\s+bought/, why: "yesterday는 과거 시점이라 현재완료 X → 과거형 bought!" }
+      ]
+    },
+    {
+      id: "gw11", topic: "과거 시제", ko: "우리는 지난 일요일에 그 영화를 봤어.", en: "We ____ that movie last Sunday.", hint: "see",
+      answer: "saw", accept: ["saw"],
+      why: "last Sunday → 과거형 saw! (see-saw-seen)",
+      checks: [
+        { re: /^(see|sees|seen|seeing)$/, why: "last Sunday → 과거형 saw! (seen은 과거분사)" },
+        { re: /(have|has|had)\s+seen/, why: "과거 시점이 있으면 현재완료 X → saw!" }
+      ]
+    },
+    {
+      id: "gw12", topic: "과거 시제", ko: "나는 어제 아침 일찍 일어났어.", en: "I ____ up early yesterday morning.", hint: "wake",
+      answer: "woke", accept: ["woke"],
+      why: "yesterday morning은 지난 과거 → 과거형 woke! (wake-woke-woken)",
+      checks: [
+        { re: /^(wake|wakes|waked|woken|waking)$/, why: "yesterday morning은 지난 과거 → 과거형 woke! (wake-woke-woken)" },
+        { re: /(have|has|had)\s+woken/, why: "yesterday가 있으면 현재완료 X → 과거형 woke!" }
+      ]
+    },
+    {
+      id: "gw13", topic: "과거 시제", ko: "그녀는 어젯밤 파티에서 노래를 불렀어.", en: "She ____ a song at the party last night.", hint: "sing",
+      answer: "sang", accept: ["sang"],
+      why: "last night → 과거형 sang! (sing-sang-sung)",
+      checks: [
+        { re: /^(sing|sings|sung|singed|singing)$/, why: "last night → 과거형 sang! (sung은 과거분사)" },
+        { re: /(have|has|had)\s+sung/, why: "과거 시점이 있으면 현재완료 X → sang!" }
+      ]
+    },
+    // ---- 과거 시제 부정 ----
+    {
+      id: "gw14", topic: "과거 시제 부정", ko: "나는 지난 주말에 TV를 보지 않았어.", en: "I ____ TV last weekend.", hint: "not / watch",
+      answer: "did not watch", accept: ["did not watch", "didn't watch"],
+      why: "last weekend는 과거 시점 → did not(또는 didn't) + 동사원형 watch!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+watched|have not watched|has not watched|had not watched/, why: "last weekend는 과거 시점이라 현재완료 X → did not watch!" },
+        { re: /did\s+not\s+watched|did\s+watched/, why: "did 뒤에는 동사원형 watch! (watched X)" },
+        { re: /^(watched|watch|watches|watching)$/, why: "부정문은 did not watch! (not을 잊지 마세요)" }
+      ]
+    },
+    {
+      id: "gw15", topic: "과거 시제 부정", ko: "그녀는 어젯밤에 저녁을 먹지 않았어.", en: "She ____ dinner last night.", hint: "not / eat",
+      answer: "did not eat", accept: ["did not eat", "didn't eat"],
+      why: "last night은 과거 시점 → did not(또는 didn't) + 동사원형 eat!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+eaten|has not eaten|have not eaten|had not eaten/, why: "last night은 과거 시점이라 현재완료 X → did not eat!" },
+        { re: /did\s+not\s+ate|did\s+ate/, why: "did 뒤에는 동사원형 eat! (did not ate X)" },
+        { re: /^(ate|eat|eats|eating)$/, why: "부정문은 did not eat! (not을 잊지 마세요)" }
+      ]
+    },
+    {
+      id: "gw16", topic: "과거 시제 부정", ko: "우리는 어제 공원에 가지 않았어.", en: "We ____ to the park yesterday.", hint: "not / go",
+      answer: "did not go", accept: ["did not go", "didn't go"],
+      why: "yesterday는 과거 시점 → did not(또는 didn't) + 동사원형 go!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+gone|have not gone|had not gone/, why: "yesterday는 과거 시점이라 현재완료 X → did not go!" },
+        { re: /did\s+not\s+went|did\s+went/, why: "did 뒤에는 동사원형 go! (went X)" },
+        { re: /^(went|go|goes|gone|going)$/, why: "부정문은 did not go! (not을 잊지 마세요)" }
+      ]
+    },
+    {
+      id: "gw17", topic: "과거 시제 부정", ko: "그는 어젯밤에 숙제를 하지 않았어.", en: "He ____ his homework last night.", hint: "not / do",
+      answer: "did not do", accept: ["did not do", "didn't do"],
+      why: "last night은 과거 시점 → did not(또는 didn't) + 동사원형 do!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+done|has not done|have not done|had not done/, why: "last night은 과거 시점이라 현재완료 X → did not do!" },
+        { re: /did\s+not\s+(did|does|done|doing)|did\s+(did|does|done)/, why: "did 뒤에는 동사원형 do! (did not did X)" },
+        { re: /^(did|does|do|done|doing)$/, why: "부정문은 did not do! (not을 잊지 마세요)" }
+      ]
+    },
+    {
+      id: "gw18", topic: "과거 시제 부정", ko: "그들은 어제 학교에 오지 않았어.", en: "They ____ to school yesterday.", hint: "not / come",
+      answer: "did not come", accept: ["did not come", "didn't come"],
+      why: "yesterday는 과거 시점 → did not(또는 didn't) + 동사원형 come!",
+      checks: [
+        { re: /(have|has|had)\s+not\s+come|have not come|had not come/, why: "yesterday는 과거 시점이라 현재완료 X → did not come!" },
+        { re: /did\s+not\s+came|did\s+came/, why: "did 뒤에는 동사원형 come! (came X)" },
+        { re: /^(came|come|comes|coming)$/, why: "부정문은 did not come! (not을 잊지 마세요)" }
+      ]
+    },
+    // ---- 현재완료 결과 ----
+    {
+      id: "gw19", topic: "현재완료 결과", ko: "나는 숙제를 끝내서 지금 시간이 있어.", en: "I ____ my homework, so I have time now.", hint: "finish",
+      answer: "have finished", accept: ["have finished", "i have finished", "i've finished"],
+      why: "지금 시간이 있는 '결과' → 현재완료 have finished!",
+      checks: [
+        { re: /^(finished|finish|finishes)$|^i\s+finished$/, why: "지금 시간이 있는 '결과'니까 현재완료 have finished! (finished만 쓰면 결과가 안 보여요)" },
+        { re: /^has\s+finished$|^i\s+has\s+finished$/, why: "I에는 has가 아니라 have finished!" },
+        { re: /have\s+(finish|finishing)$/, why: "have 뒤에는 과거분사 finished!" }
+      ]
+    },
+    {
+      id: "gw20", topic: "현재완료 결과", ko: "그가 창문을 깨뜨려서 지금 바람이 들어와.", en: "He ____ the window.", hint: "break",
+      answer: "has broken", accept: ["has broken", "he has broken", "he's broken"],
+      why: "지금 창문이 깨진 '결과' → 현재완료 has broken! (break-broke-broken)",
+      checks: [
+        { re: /^broke$|^he\s+broke$/, why: "지금 창문이 깨진 '결과' → 현재완료 has broken! (broke X)" },
+        { re: /^have\s+broken$|^he\s+have\s+broken$/, why: "He는 3인칭 단수 → has broken!" },
+        { re: /^had\s+broken$/, why: "지금의 결과니까 과거완료 had가 아니라 has broken!" },
+        { re: /has\s+(break|broke|breaking)$/, why: "has 뒤에는 과거분사 broken! (break-broke-broken)" }
+      ]
+    },
+    {
+      id: "gw21", topic: "현재완료 결과", ko: "우리는 아직 아무것도 먹지 않아서 지금 배가 고파.", en: "We ____ anything yet.", hint: "not / eat",
+      answer: "have not eaten", accept: ["have not eaten", "haven't eaten"],
+      why: "yet(~아직)과 지금 배고픈 '결과' → 현재완료 have not eaten! (eat-ate-eaten)",
+      checks: [
+        { re: /(did not|didn't)\s+eat/, why: "yet(~아직)과 지금 배고픈 '결과' → 현재완료 have not eaten!" },
+        { re: /^have\s+(not\s+)?ate$|^have\s+ate$|^has\s+not\s+eaten$|^we\s+has\s+not\s+eaten$/, why: "have 뒤에는 과거분사 eaten! (ate는 과거형)" },
+        { re: /^ate$|^we\s+ate$/, why: "지금 배고픈 '결과' → have not eaten!" },
+        { re: /have\s+not\s+(eat|eating)$/, why: "have not 뒤에는 과거분사 eaten!" }
+      ]
+    },
+    {
+      id: "gw22", topic: "현재완료 결과", ko: "나는 연필을 잃어버려서 지금 쓸 게 없어.", en: "I ____ my pencil, so I can't write.", hint: "lose",
+      answer: "have lost", accept: ["have lost", "i have lost", "i've lost"],
+      why: "지금 연필이 없는 '결과' → 현재완료 have lost!",
+      checks: [
+        { re: /^lost$|^i\s+lost$/, why: "지금 연필이 없는 '결과' → 현재완료 have lost!" },
+        { re: /^has\s+lost$|^i\s+has\s+lost$/, why: "I에는 has가 아니라 have lost!" },
+        { re: /have\s+(lose|losing)$/, why: "have 뒤에는 과거분사 lost!" }
+      ]
+    },
+    {
+      id: "gw23", topic: "현재완료 결과", ko: "그는 숙제를 다 해서 지금 놀 수 있어.", en: "He ____ his homework, so he can play now.", hint: "do",
+      answer: "has done", accept: ["has done", "he has done", "he's done"],
+      why: "지금 놀 수 있는 '결과' → 현재완료 has done! (do-did-done)",
+      checks: [
+        { re: /^did$|^he\s+did$/, why: "지금 놀 수 있는 '결과' → 현재완료 has done!" },
+        { re: /^have\s+done$|^he\s+have\s+done$/, why: "He에는 has! → has done" },
+        { re: /has\s+(do|doing)$/, why: "has 뒤에는 과거분사 done! (do-did-done)" }
+      ]
+    },
+    {
+      id: "gw24", topic: "현재완료 결과", ko: "엄마가 장 보러 나가셨어. 지금 집에 안 계셔.", en: "Mom ____ to the market. She isn't home now.", hint: "go",
+      answer: "has gone", accept: ["has gone", "mom has gone", "mother has gone"],
+      why: "지금 집에 안 계신 '결과' → 현재완료 has gone! (go-went-gone)",
+      checks: [
+        { re: /^went$|^mom\s+went$|^mother\s+went$/, why: "지금 집에 안 계신 '결과' → 현재완료 has gone!" },
+        { re: /^have\s+gone$|^mom\s+have\s+gone$|^mother\s+have\s+gone$/, why: "Mom은 단수 → has gone!" },
+        { re: /has\s+(go|went|going)$/, why: "has 뒤에는 과거분사 gone! (go-went-gone)" }
+      ]
+    },
+    // ---- 현재완료 계속 ----
+    {
+      id: "gw25", topic: "현재완료 계속", ko: "나는 두 시간 동안 공부하고 있어.", en: "I ____ for two hours.", hint: "study",
+      answer: "have studied", accept: ["have studied", "i have studied", "i've studied"],
+      why: "for two hours(~동안 쭉) → 현재완료 계속 have studied!",
+      checks: [
+        { re: /^(study|studies|studied|studying)$|^i\s+studied$/, why: "for two hours(~동안 쭉) → 현재완료 계속 have studied!" },
+        { re: /^has\s+studied$|^i\s+has\s+studied$/, why: "I에는 has가 아니라 have studied!" },
+        { re: /have\s+study$/, why: "have 뒤에는 과거분사 studied!" }
+      ]
+    },
+    {
+      id: "gw26", topic: "현재완료 계속", ko: "그녀는 열 살 때부터 피아노를 배우고 있어.", en: "She ____ the piano since she was ten.", hint: "learn",
+      answer: "has learned", accept: ["has learned", "has learnt", "she has learned", "she has learnt", "she's learned"],
+      why: "since(~부터 쭉) → 현재완료 계속 has learned!",
+      checks: [
+        { re: /^(learns?|learned|learnt|learning)$|^she\s+(learned|learnt)$/, why: "since(~부터 쭉) → 현재완료 계속 has learned!" },
+        { re: /^have\s+(learned|learnt)$|^she\s+have\s+(learned|learnt)$/, why: "She는 단수 → has learned!" },
+        { re: /has\s+(learn|learning)$/, why: "has 뒤에는 과거분사 learned!" }
+      ]
+    },
+    {
+      id: "gw27", topic: "현재완료 계속", ko: "남동생이 사흘째 감기에 걸려 있어.", en: "My brother ____ a cold for three days.", hint: "have",
+      answer: "has had", accept: ["has had", "my brother has had"],
+      why: "for three days 동안 계속 → 현재완료 계속 has had! (have-had-had)",
+      checks: [
+        { re: /^(has|have)$|^my\s+brother\s+(has|have)$/, why: "for three days 동안 계속 → 현재완료 has had! (have 동사의 과거분사는 had)" },
+        { re: /^have\s+had$|^my\s+brother\s+have\s+had$/, why: "My brother는 단수 → has had!" },
+        { re: /has\s+have$/, why: "has 뒤에는 had! (have 동사의 과거분사는 had)" }
+      ]
+    },
+    {
+      id: "gw28", topic: "현재완료 계속", ko: "우리는 아침부터 기다리고 있어.", en: "We ____ since this morning.", hint: "wait",
+      answer: "have waited", accept: ["have waited", "we have waited"],
+      why: "since this morning(~부터 쭉) → 현재완료 계속 have waited!",
+      checks: [
+        { re: /^(wait|waits|waited|waiting)$|^we\s+waited$/, why: "since this morning(~부터 쭉) → have waited!" },
+        { re: /^has\s+waited$|^we\s+has\s+waited$/, why: "We는 복수 → have waited!" },
+        { re: /have\s+wait$/, why: "have 뒤에는 과거분사 waited!" }
+      ]
+    },
+    {
+      id: "gw29", topic: "현재완료 계속", ko: "그녀는 5년째 서울에서 살고 있어.", en: "She ____ in Seoul for five years.", hint: "live",
+      answer: "has lived", accept: ["has lived", "she has lived", "she's lived"],
+      why: "for five years 동안 쭉 → 현재완료 계속 has lived!",
+      checks: [
+        { re: /^(lives?|lived|living)$|^she\s+lived$/, why: "for five years 동안 쭉 → 현재완료 계속 has lived!" },
+        { re: /^have\s+lived$|^she\s+have\s+lived$/, why: "She는 단수 → has lived!" },
+        { re: /has\s+live$/, why: "has 뒤에는 과거분사 lived!" }
+      ]
+    },
+    // ---- 현재완료 경험 ----
+    {
+      id: "gw30", topic: "현재완료 경험", ko: "그녀는 제주도를 세 번 방문했어.", en: "She ____ Jeju Island three times.", hint: "visit",
+      answer: "has visited", accept: ["has visited", "she has visited", "she's visited"],
+      why: "three times(경험) → 현재완료 has visited!",
+      checks: [
+        { re: /^(visited|visit|visits|visiting)$|^she\s+visited$/, why: "three times(경험) → 현재완료 has visited!" },
+        { re: /^have\s+visited$|^she\s+have\s+visited$/, why: "She는 단수 → has visited!" },
+        { re: /has\s+visit$/, why: "has 뒤에는 과거분사 visited!" }
+      ]
+    },
+    {
+      id: "gw31", topic: "현재완료 경험", ko: "나는 한 번도 스시를 먹어 본 적이 없어.", en: "I ____ sushi.", hint: "never / eat",
+      answer: "have never eaten", accept: ["have never eaten", "i have never eaten", "i've never eaten"],
+      why: "경험 '~해 본 적 없다' → have never + 과거분사 eaten! (eat-ate-eaten)",
+      checks: [
+        { re: /^never\s+ate$|^i\s+never\s+ate$/, why: "경험 '~해 본 적 없다' → 현재완료 have never eaten!" },
+        { re: /^have\s+never\s+(eat|ate|eating)$/, why: "have 뒤에는 과거분사 eaten!" },
+        { re: /^has\s+never\s+eaten$|^i\s+has\s+never\s+eaten$/, why: "I에는 have! → have never eaten" },
+        { re: /have\s+not\s+never\s+/, why: "never만 있으면 충분해요. not을 또 쓰지 마세요 → have never eaten" }
+      ]
+    },
+    {
+      id: "gw32", topic: "현재완료 경험", ko: "나는 그 소설을 두 번 읽었어.", en: "I ____ that novel twice.", hint: "read",
+      answer: "have read", accept: ["have read", "i have read", "i've read"],
+      why: "twice(경험) → 현재완료 have read! (read-read-read: 과거분사도 read)",
+      checks: [
+        { re: /^read$|^i\s+read$/, why: "twice(경험) → 현재완료 have read! (read-read-read)" },
+        { re: /^has\s+read$|^i\s+has\s+read$/, why: "I에는 have! → have read" },
+        { re: /have\s+(reading|red)$/, why: "have 뒤에는 과거분사 read!" }
+      ]
+    },
+    {
+      id: "gw33", topic: "현재완료 경험", ko: "그는 자전거를 타 본 적이 없어.", en: "He ____ a bike.", hint: "never / ride",
+      answer: "has never ridden", accept: ["has never ridden", "he has never ridden"],
+      why: "경험 '~해 본 적 없다' → has never + 과거분사 ridden! (ride-rode-ridden)",
+      checks: [
+        { re: /^never\s+rode$|^he\s+never\s+rode$/, why: "경험 '~해 본 적 없다' → 현재완료 has never ridden!" },
+        { re: /^have\s+never\s+ridden$|^he\s+have\s+never\s+ridden$/, why: "He는 단수 → has never ridden!" },
+        { re: /^has\s+never\s+(ride|rode|riding)$/, why: "ride의 과거분사는 ridden! (ride-rode-ridden)" }
+      ]
+    },
+    {
+      id: "gw34", topic: "현재완료 경험", ko: "우리는 이 게임을 여러 번 해 봤어.", en: "We ____ this game many times.", hint: "play",
+      answer: "have played", accept: ["have played", "we have played"],
+      why: "many times(경험) → 현재완료 have played!",
+      checks: [
+        { re: /^(played|play|plays|playing)$|^we\s+played$/, why: "many times(경험) → 현재완료 have played!" },
+        { re: /^has\s+played$|^we\s+has\s+played$/, why: "We는 복수 → have played!" },
+        { re: /have\s+play$/, why: "have 뒤에는 과거분사 played!" }
+      ]
+    },
+    {
+      id: "gw35", topic: "현재완료 경험", ko: "그녀는 파리에 가 본 적이 있어.", en: "She ____ to Paris.", hint: "be",
+      answer: "has been", accept: ["has been", "she has been", "she's been"],
+      why: "경험 '~에 가 본 적 있다' → has been to! (gone은 '가 버렸다')",
+      checks: [
+        { re: /^went$|^she\s+went$/, why: "경험 '~에 가 본 적 있다' → 현재완료 has been!" },
+        { re: /^has\s+gone$|^she\s+has\s+gone$/, why: "has gone to는 '가 버렸다'! 경험 '가 본 적 있다'는 has been to" },
+        { re: /^have\s+been$|^she\s+have\s+been$/, why: "She는 단수 → has been!" },
+        { re: /^has\s+be$/, why: "has 뒤에는 과거분사 been!" }
+      ]
+    },
+    // ---- 과거완료 ----
+    {
+      id: "gw36", topic: "과거완료", ko: "내가 그녀에게 전화했을 때 그녀는 이미 자러 갔어.", en: "When I called her, she ____ to bed already.", hint: "go",
+      answer: "had gone", accept: ["had gone"],
+      why: "전화한 때보다 더 먼저 잔 일 → 과거완료 had gone! (go-went-gone)",
+      checks: [
+        { re: /^(went|has\s+gone|have\s+gone)$/, why: "전화한 때보다 더 먼저 일어난 일 → 과거완료 had gone! (현재완료 X)" },
+        { re: /^had\s+(go|went|going)$/, why: "had 뒤에는 과거분사 gone! (go-went-gone)" }
+      ]
+    },
+    {
+      id: "gw37", topic: "과거완료", ko: "우리가 도착했을 때 영화관은 이미 문을 닫았어.", en: "When we arrived, the theater ____ already.", hint: "close",
+      answer: "had closed", accept: ["had closed"],
+      why: "도착한 때보다 먼저 닫힌 일 → 과거완료 had closed!",
+      checks: [
+        { re: /^(closed|has\s+closed|have\s+closed)$/, why: "도착한 때보다 먼저 닫힌 일 → 과거완료 had closed!" },
+        { re: /^had\s+(close|closing)$/, why: "had 뒤에는 과거분사 closed!" }
+      ]
+    },
+    {
+      id: "gw38", topic: "과거완료", ko: "그는 저녁을 먹은 후에 산책하러 나갔어.", en: "He went for a walk after he ____ dinner.", hint: "finish",
+      answer: "had finished", accept: ["had finished"],
+      why: "산책하기 전에 이미 끝낸 일 → 과거완료 had finished!",
+      checks: [
+        { re: /^(finished|has\s+finished|have\s+finished)$/, why: "산책하기 전에 이미 끝낸 일 → 과거완료 had finished!" },
+        { re: /^had\s+finish$/, why: "had 뒤에는 과거분사 finished!" }
+      ]
+    },
+    {
+      id: "gw39", topic: "과거완료", ko: "나는 영화를 보기 전에 이미 그 책을 읽었어.", en: "I ____ the book before I watched the movie.", hint: "read",
+      answer: "had read", accept: ["had read"],
+      why: "영화보다 먼저 읽은 일 → 과거완료 had read! (read-read-read: 과거분사도 read)",
+      checks: [
+        { re: /^(read|have\s+read|has\s+read)$/, why: "영화보다 먼저 읽은 일 → 과거완료 had read! (read-read-read)" },
+        { re: /^had\s+(reading|red)$/, why: "read의 과거분사도 read! (read-read-read)" }
+      ]
+    },
+    {
+      id: "gw40", topic: "과거완료", ko: "그가 들어왔을 때 우리는 이미 저녁을 먹었어.", en: "When he came in, we ____ dinner already.", hint: "eat",
+      answer: "had eaten", accept: ["had eaten"],
+      why: "그가 온 때보다 먼저 먹은 일 → 과거완료 had eaten! (eat-ate-eaten)",
+      checks: [
+        { re: /^(ate|have\s+eaten|has\s+eaten)$/, why: "그가 온 때보다 먼저 먹은 일 → 과거완료 had eaten!" },
+        { re: /^had\s+(eat|ate|eating)$/, why: "had 뒤에는 과거분사 eaten! (eat-ate-eaten)" }
+      ]
+    },
+    // ---- 미래 be going to ----
+    {
+      id: "gw41", topic: "미래 be going to", ko: "나는 이번 주말에 할머니 댁에 갈 거야.", en: "I ____ my grandmother this weekend.", hint: "visit",
+      answer: "am going to visit", accept: ["am going to visit", "i am going to visit"],
+      why: "be동사(am) + going to + 동사원형 visit! be를 두 번 쓰지 않아요.",
+      checks: [
+        { re: /^(am|is|are)\s+be\s+going\s+to/, why: "be동사를 두 번 쓰면 안 돼요 → am going to visit!" },
+        { re: /^be\s+going\s+to/, why: "I에는 be동사 am! → am going to visit" },
+        { re: /^(is|are)\s+going\s+to/, why: "I에는 is/are가 아니라 am! → am going to visit" },
+        { re: /^am\s+going\s+to\s+(visited|visiting|visits)$/, why: "going to 뒤에는 동사원형 visit!" },
+        { re: /^am\s+going\s+(visit|to\s+visiting)$/, why: "going 뒤에는 to + 동사원형! → am going to visit" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → am going to visit!" }
+      ]
+    },
+    {
+      id: "gw42", topic: "미래 be going to", ko: "그녀는 내일 아침에 일찍 일어날 거야.", en: "She ____ up early tomorrow morning.", hint: "get",
+      answer: "is going to get", accept: ["is going to get", "she is going to get"],
+      why: "be동사(is) + going to + 동사원형 get!",
+      checks: [
+        { re: /^(is|am|are)\s+be\s+going\s+to/, why: "be동사는 한 번만! → is going to get" },
+        { re: /^be\s+going\s+to/, why: "She에는 be동사 is! → is going to get" },
+        { re: /^(am|are)\s+going\s+to/, why: "She에는 is! → is going to get" },
+        { re: /^is\s+going\s+to\s+(got|getting|gets)$/, why: "going to 뒤에는 동사원형 get!" },
+        { re: /^is\s+going\s+(get|to\s+getting)$/, why: "going 뒤에는 to + 동사원형! → is going to get" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → is going to get!" }
+      ]
+    },
+    {
+      id: "gw43", topic: "미래 be going to", ko: "우리는 다음 주에 과학 박물관을 방문할 거야.", en: "We ____ the science museum next week.", hint: "visit",
+      answer: "are going to visit", accept: ["are going to visit", "we are going to visit"],
+      why: "be동사(are) + going to + 동사원형 visit!",
+      checks: [
+        { re: /^(are|is|am)\s+be\s+going\s+to/, why: "be동사는 한 번만! → are going to visit" },
+        { re: /^be\s+going\s+to/, why: "We에는 are! → are going to visit" },
+        { re: /^(is|am)\s+going\s+to/, why: "We에는 is/am이 아니라 are! → are going to visit" },
+        { re: /^are\s+going\s+to\s+(visited|visiting|visits)$/, why: "going to 뒤에는 동사원형 visit!" },
+        { re: /^are\s+going\s+(visit|to\s+visiting)$/, why: "going 뒤에는 to + 동사원형! → are going to visit" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → are going to visit!" }
+      ]
+    },
+    {
+      id: "gw44", topic: "미래 be going to", ko: "그들은 곧 새 집으로 이사할 거야.", en: "They ____ to a new house soon.", hint: "move",
+      answer: "are going to move", accept: ["are going to move", "they are going to move"],
+      why: "be동사(are) + going to + 동사원형 move!",
+      checks: [
+        { re: /^(are|is|am)\s+be\s+going\s+to/, why: "be동사는 한 번만! → are going to move" },
+        { re: /^be\s+going\s+to/, why: "They에는 are! → are going to move" },
+        { re: /^(is|am)\s+going\s+to/, why: "They에는 are! → are going to move" },
+        { re: /^are\s+going\s+to\s+(moved|moving|moves)$/, why: "going to 뒤에는 동사원형 move!" },
+        { re: /^are\s+going\s+(move|to\s+moving)$/, why: "going 뒤에는 to + 동사원형! → are going to move" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → are going to move!" }
+      ]
+    },
+    {
+      id: "gw45", topic: "미래 be going to", ko: "하늘이 어두워. 비가 올 거 같아.", en: "Look at the sky. It ____ rain soon.", hint: "be going to / rain",
+      answer: "is going to rain", accept: ["is going to rain"],
+      why: "곧 일어날 일(예측) → is going to + 동사원형 rain! It에는 is.",
+      checks: [
+        { re: /^(is|am|are)\s+be\s+going\s+to/, why: "be동사는 한 번만! → is going to rain" },
+        { re: /^be\s+going\s+to/, why: "It에는 is! → is going to rain" },
+        { re: /^(am|are)\s+going\s+to/, why: "It에는 is! → is going to rain" },
+        { re: /^is\s+going\s+to\s+(rained|raining|rains)$/, why: "going to 뒤에는 동사원형 rain!" },
+        { re: /^is\s+going\s+(rain|to\s+raining)$/, why: "going 뒤에는 to + 동사원형! → is going to rain" },
+        { re: /^will\s+/, why: "be going to로 쓰라고 했어요 → is going to rain!" }
+      ]
+    },
+    // ---- should have p.p. ----
+    {
+      id: "gw46", topic: "should have p.p.", ko: "나는 어제 더 공부했어야 했어.", en: "I ____ more yesterday.", hint: "study",
+      answer: "should have studied", accept: ["should have studied", "i should have studied"],
+      why: "지난 일에 대한 후회 → should have p.p. studied! should 뒤에는 had도 has도 못 와요.",
+      checks: [
+        { re: /^should\s+(study|studied|studing)$|^i\s+should\s+(study|studied|studing)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have studied!" },
+        { re: /^should\s+(has|had)\b|^i\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have studied" },
+        { re: /should\s+have\s+(study|studing|studys)$/, why: "have 뒤에는 과거분사 studied! (~ed)" },
+        { re: /^studied$|^study$/, why: "should have studied를 통째로 써야 해요!" }
+      ]
+    },
+    {
+      id: "gw47", topic: "should have p.p.", ko: "그는 그 영화를 봤어야 했어.", en: "He ____ that movie.", hint: "see",
+      answer: "should have seen", accept: ["should have seen", "he should have seen"],
+      why: "지난 일에 대한 후회 → should have p.p. seen! should 뒤에는 had도 has도 못 와요.",
+      checks: [
+        { re: /^should\s+(see|saw|seen|seeing)$|^he\s+should\s+(see|saw|seen|seeing)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have seen!" },
+        { re: /^should\s+(has|had)\b|^he\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have seen" },
+        { re: /should\s+have\s+(see|saw|seeing)$/, why: "have 뒤에는 과거분사 seen! (see-saw-seen)" }
+      ]
+    },
+    {
+      id: "gw48", topic: "should have p.p.", ko: "너는 그 돈을 많이 쓰지 말았어야 했어.", en: "You ____ so much money.", hint: "not / spend",
+      answer: "should not have spent", accept: ["should not have spent", "shouldn't have spent", "you should not have spent", "you shouldn't have spent"],
+      why: "지난 일에 대한 후회 → should not have p.p. spent! (spend-spent-spent)",
+      checks: [
+        { re: /^should\s+not\s+(spend|spent|spending)$|^you\s+should\s+not\s+(spend|spent|spending)$/, why: "should (not)과 p.p. 사이에 have가 빠졌어요 → should not have spent!" },
+        { re: /^should\s+(has|had)\b|^should\s+not\s+(has|had)\b|^you\s+should\s+(has|had)\b|^you\s+should\s+not\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should not have spent" },
+        { re: /should\s+not\s+have\s+(spend|spending|spended)$/, why: "have 뒤에는 과거분사 spent! (spend-spent-spent)" }
+      ]
+    },
+    {
+      id: "gw49", topic: "should have p.p.", ko: "그녀는 어젯밤에 더 일찍 자러 갔어야 했어.", en: "She ____ earlier last night.", hint: "go / to bed",
+      answer: "should have gone to bed", accept: ["should have gone to bed", "she should have gone to bed"],
+      why: "지난 일에 대한 후회 → should have p.p. gone to bed! (go-went-gone)",
+      checks: [
+        { re: /^should\s+(go|went|gone|going)\b|^she\s+should\s+(go|went|gone|going)\b/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have gone to bed!" },
+        { re: /^should\s+(has|had)\b|^she\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have gone to bed" },
+        { re: /should\s+have\s+(go|went|going)\b/, why: "have 뒤에는 과거분사 gone! (go-went-gone)" }
+      ]
+    },
+    {
+      id: "gw50", topic: "should have p.p.", ko: "나는 열쇠를 챙겼어야 했어.", en: "I ____ my key.", hint: "bring",
+      answer: "should have brought", accept: ["should have brought", "i should have brought"],
+      why: "지난 일에 대한 후회 → should have p.p. brought! (bring-brought-brought)",
+      checks: [
+        { re: /^should\s+(bring|brought|bringing)$|^i\s+should\s+(bring|brought|bringing)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have brought!" },
+        { re: /^should\s+(has|had)\b|^i\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have brought" },
+        { re: /should\s+have\s+(bring|brang|bringing)$/, why: "have 뒤에는 과거분사 brought! (bring-brought-brought)" }
+      ]
+    },
+    {
+      id: "gw51", topic: "should have p.p.", ko: "나는 더 일찍 출발했어야 했어.", en: "I ____ earlier.", hint: "leave",
+      answer: "should have left", accept: ["should have left", "i should have left"],
+      why: "지난 일에 대한 후회 → should have p.p. left! (leave-left-left)",
+      checks: [
+        { re: /^should\s+(leave|left|leaving)$|^i\s+should\s+(leave|left|leaving)$/, why: "should와 p.p. 사이에 have가 빠졌어요 → should have left!" },
+        { re: /^should\s+(has|had)\b|^i\s+should\s+(has|had)\b/, why: "`should` 뒤에는 `had`도 `has`도 못 와요! `have` 자체가 동사원형이라 무조건 `should have + p.p.` → should have left" },
+        { re: /should\s+have\s+(leave|leaving|leaved)$/, why: "have 뒤에는 과거분사 left! (leave-left-left)" }
       ]
     }
   ];
+
 
   const GRAMMAR_HISTORY_KEY = "msp_grammar_quiz_history";
   const GRAMMAR_HISTORY_MAX = 20;
   const GRAMMAR_CIRCLED = ["①", "②", "③", "④", "⑤", "⑥"];
 
-  const grammarSession = { view: "concept", order: null, idx: 0, picks: {}, picksLog: {}, retrying: {}, done: false, mode: "full", histOpenId: null, histFilter: "all" };
-  const grammarWrite = { idx: 0, attempts: {}, draft: "", editing: false, done: false };
+  const grammarSession = { view: "concept", order: null, idx: 0, picks: {}, picksLog: {}, retrying: {}, done: false, mode: "full", setInfo: null, histOpenId: null, histFilter: "all" };
+  const grammarWrite = { order: null, idx: 0, attempts: {}, draft: "", editing: false, done: false, setInfo: null };
+
+  // ---------- 적응형 새 세트 (약점 토픽 집중 + 직전 세트 회피) ----------
+  // 기록의 토픽 이름이 조금씩 달라도 같은 문법 개념이면 하나로 묶는다.
+  const GRAMMAR_TOPIC_ALIAS = { "yesterday": "과거 시제", "과거 시제 부정": "과거 시제", "미래 be going to": "be going to" };
+
+  function grammarCanonTopic(topic) {
+    const t = String(topic || "").trim();
+    return GRAMMAR_TOPIC_ALIAS[t] || t;
+  }
+
+  function grammarBankTopics(bank) {
+    const out = [];
+    bank.forEach((q) => { const t = grammarCanonTopic(q.topic); if (out.indexOf(t) < 0) out.push(t); });
+    return out;
+  }
+
+  // 최근 20회(msp_grammar_quiz_history)의 firstTryCorrect === false 횟수로 토픽별 약점 점수를 매긴다.
+  // 한 번에 못 맞힌 것 +2점, 고치지도 못하고 틀린 채 남은 것 +1점.
+  function grammarWeaknessStats(history) {
+    const map = {};
+    history.forEach((e, idx) => {
+      (Array.isArray(e.items) ? e.items : []).forEach((it) => {
+        if (!it || !it.topic) return;
+        const t = grammarCanonTopic(it.topic);
+        const st = map[t] || (map[t] = { topic: t, wrongFirst: 0, stillWrong: 0, total: 0, score: 0, lastWrong: -1 });
+        st.total += 1;
+        if (!grammarFirstTryCorrect(it)) {
+          st.wrongFirst += 1;
+          if (!it.isCorrect) st.stillWrong += 1;
+          st.score += 2 + (it.isCorrect ? 0 : 1);
+          if (st.lastWrong < 0 || idx < st.lastWrong) st.lastWrong = idx; // idx=0이 가장 최근
+        }
+      });
+    });
+    return map;
+  }
+
+  function grammarWeakTopics(bank, history) {
+    const stats = grammarWeaknessStats(history);
+    const topics = grammarBankTopics(bank);
+    return Object.keys(stats)
+      .filter((t) => stats[t].score > 0 && topics.indexOf(t) >= 0)
+      .sort((a, b) => (stats[b].score - stats[a].score) || (stats[a].lastWrong - stats[b].lastWrong) || (topics.indexOf(a) - topics.indexOf(b)));
+  }
+
+  function grammarRecencyMap(history) {
+    const map = {};
+    history.forEach((e, idx) => {
+      (Array.isArray(e.items) ? e.items : []).forEach((it) => {
+        if (it && it.qId && !Object.prototype.hasOwnProperty.call(map, it.qId)) map[it.qId] = idx;
+      });
+    });
+    return map;
+  }
+
+  // 직전 세트(같은 종류: 객관식/시제 영작)의 문항 ID를 기록에서 찾는다.
+  function grammarLastSetIds(history, kind) {
+    for (let i = 0; i < history.length; i++) {
+      const e = history[i];
+      const items = Array.isArray(e.items) ? e.items : [];
+      if (!items.length) continue;
+      const isWriting = e.mode === "writing";
+      if (kind === "writing" ? isWriting : !isWriting) return items.map((it) => it && it.qId).filter(Boolean);
+    }
+    return [];
+  }
+
+  // 같은 토픽 안에서: 이번 세트에 안 쓴 문항 → 직전 세트에 안 나온 문항 → 가장 오래전에(또는 안 풀어 본) 문항 순.
+  function grammarPickCandidate(bank, topic, used, exclude, recency) {
+    const inTopic = [];
+    bank.forEach((q, i) => { if (grammarCanonTopic(q.topic) === topic) inTopic.push({ q, i }); });
+    const unused = inTopic.filter((x) => !used[x.q.id]);
+    const fresh = unused.filter((x) => exclude.indexOf(x.q.id) < 0);
+    const pool = fresh.length ? fresh : unused;
+    if (!pool.length) return null;
+    const rank = (id) => (Object.prototype.hasOwnProperty.call(recency, id) ? (100000 + recency[id]) : 200000);
+    pool.sort((a, b) => (rank(b.q.id) - rank(a.q.id)) || (a.i - b.i));
+    return pool[0].q;
+  }
+
+  // 한 세트(객관식 10문항 / 시제 영작 8문항)를 뽑는다.
+  // 약점 토픽을 세트 크기의 약 55%로 채우고(객관식 6/10, 영작 4/8), 나머지는 다른 토픽에서 고르게.
+  function grammarBuildAdaptive(bank, kind, size) {
+    const history = loadGrammarHistory();
+    const recency = grammarRecencyMap(history);
+    const exclude = grammarLastSetIds(history, kind);
+    const allTopics = grammarBankTopics(bank);
+    const weakTopics = grammarWeakTopics(bank, history).slice(0, 4);
+    const weakQuota = weakTopics.length ? Math.min(size, Math.max(1, Math.round(size * 0.55))) : 0;
+    const used = {};
+
+    function pickRound(topics, limit, out) {
+      if (!topics.length || limit <= 0) return;
+      const start = history.length % topics.length;
+      let guard = 0;
+      while (out.length < limit && guard < limit + topics.length) {
+        let progressed = false;
+        for (let k = 0; k < topics.length && out.length < limit; k++) {
+          const t = topics[(start + k) % topics.length];
+          const q = grammarPickCandidate(bank, t, used, exclude, recency);
+          if (!q) continue;
+          used[q.id] = true;
+          out.push(q.id);
+          progressed = true;
+        }
+        if (!progressed) break;
+        guard += 1;
+      }
+    }
+
+    const weakPicked = [];
+    const otherPicked = [];
+    if (weakQuota > 0) pickRound(weakTopics, weakQuota, weakPicked);
+    const otherTopics = allTopics.filter((t) => weakTopics.indexOf(t) < 0);
+    pickRound(otherTopics, size - weakPicked.length, otherPicked);
+    if (weakPicked.length + otherPicked.length < size) pickRound(allTopics, size - weakPicked.length, otherPicked);
+
+    // 약점 문항과 다른 문항을 번갈아 배치한다.
+    const ids = [];
+    for (let wi = 0, oi = 0; wi < weakPicked.length || oi < otherPicked.length;) {
+      if (wi < weakPicked.length) ids.push(weakPicked[wi++]);
+      if (oi < otherPicked.length) ids.push(otherPicked[oi++]);
+    }
+    const label = weakPicked.length
+      ? "약점 집중: " + weakTopics.join(" · ")
+      : "새 변형 세트 · 핵심 유형을 골고루";
+    return { ids: ids.slice(0, size), weakTopics: weakPicked.length ? weakTopics.slice() : [], label, adaptive: true };
+  }
+
+  function grammarIdsToOrder(bank, ids) {
+    const order = [];
+    ids.forEach((id) => { const i = bank.findIndex((q) => q.id === id); if (i >= 0) order.push(i); });
+    return order;
+  }
+
+  function grammarSetNoteHtml(setInfo) {
+    if (!setInfo || !setInfo.adaptive) return "";
+    return `<div class="g-set-note" id="gSetNote"><span class="g-set-note-tag">새 문제</span><span class="g-set-note-text">${esc(setInfo.label || "새 변형 세트")}</span></div>`;
+  }
 
   // ---------- 객관식 퀴즈 ----------
   function grammarStartQuiz(onlyWrong) {
     const isRetry = !!(onlyWrong && grammarSession.order);
-    grammarSession.order = isRetry
-      ? grammarSession.order.filter((qi) => grammarSession.picks[qi] !== GRAMMAR_QUIZ[qi].a)
-      : GRAMMAR_QUIZ.map((_, i) => i);
-    grammarSession.mode = isRetry ? "retry" : "full";
+    if (isRetry) {
+      grammarSession.order = grammarSession.order.filter((qi) => grammarSession.picks[qi] !== GRAMMAR_QUIZ[qi].a);
+      grammarSession.mode = "retry";
+    } else {
+      grammarSession.order = GRAMMAR_QUIZ.slice(0, GRAMMAR_QUIZ_BASE_COUNT).map((_, i) => i);
+      grammarSession.mode = "full";
+      grammarSession.setInfo = { adaptive: false, weakTopics: [], label: "" };
+    }
+    grammarSession.idx = 0;
+    grammarSession.picks = {};
+    grammarSession.picksLog = {};
+    grammarSession.retrying = {};
+    grammarSession.done = false;
+  }
+
+  // 완료 화면의 '새 문제 풀기 (약점 집중)': 지금까지의 오답 기록으로 새 세트를 뽑는다.
+  function grammarStartAdaptiveQuiz() {
+    const plan = grammarBuildAdaptive(GRAMMAR_QUIZ, "quiz", 10);
+    let order = grammarIdsToOrder(GRAMMAR_QUIZ, plan.ids);
+    if (!order.length) order = GRAMMAR_QUIZ.slice(0, GRAMMAR_QUIZ_BASE_COUNT).map((_, i) => i);
+    grammarSession.order = order;
+    grammarSession.mode = "adaptive";
+    grammarSession.setInfo = plan;
     grammarSession.idx = 0;
     grammarSession.picks = {};
     grammarSession.picksLog = {};
@@ -2035,7 +2817,30 @@
     return Array.isArray(log) ? log : [];
   }
 
+  function grammarWriteOrder() {
+    if (!Array.isArray(grammarWrite.order) || !grammarWrite.order.length) {
+      grammarWrite.order = GRAMMAR_WRITING.slice(0, GRAMMAR_WRITING_BASE_COUNT).map((_, i) => i);
+    }
+    return grammarWrite.order;
+  }
+
   function grammarWriteRestart() {
+    grammarWrite.order = GRAMMAR_WRITING.slice(0, GRAMMAR_WRITING_BASE_COUNT).map((_, i) => i);
+    grammarWrite.setInfo = { adaptive: false, weakTopics: [], label: "" };
+    grammarWrite.idx = 0;
+    grammarWrite.attempts = {};
+    grammarWrite.draft = "";
+    grammarWrite.editing = false;
+    grammarWrite.done = false;
+  }
+
+  // 완료 화면의 '새 문제 풀기 (약점 집중)': 영작 8문항을 약점 시제 위주로 새로 뽑는다.
+  function grammarWriteStartAdaptive() {
+    const plan = grammarBuildAdaptive(GRAMMAR_WRITING, "writing", 8);
+    let order = grammarIdsToOrder(GRAMMAR_WRITING, plan.ids);
+    if (!order.length) order = GRAMMAR_WRITING.slice(0, GRAMMAR_WRITING_BASE_COUNT).map((_, i) => i);
+    grammarWrite.order = order;
+    grammarWrite.setInfo = plan;
     grammarWrite.idx = 0;
     grammarWrite.attempts = {};
     grammarWrite.draft = "";
@@ -2044,8 +2849,9 @@
   }
 
   function grammarWriteScore() {
-    return GRAMMAR_WRITING.filter((q) => {
-      const log = grammarWriteLog(q.id);
+    const order = grammarWriteOrder();
+    return order.filter((qi) => {
+      const log = grammarWriteLog(GRAMMAR_WRITING[qi].id);
       return log.length && log[log.length - 1].isCorrect;
     }).length;
   }
@@ -2122,25 +2928,32 @@
   }
 
   // 퀴즈를 끝낼 때마다 총점 요약(msp_grammar_quiz_stats)과 문제별 풀이 기록(msp_grammar_quiz_history)을 함께 저장한다.
+  // 적응형 새 세트(mode:"adaptive")는 기본 15문항 누적 통계(msp_grammar_quiz_stats)는 건드리지 않고 기록만 남긴다.
   function saveGrammarStats() {
     const order = grammarSession.order || [];
-    const mode = grammarSession.mode === "retry" ? "retry" : "full";
-    const prev = lsGet("msp_grammar_quiz_stats", null) || {};
-    const attempts = (Number(prev.attempts) || 0) + 1;
+    const mode = grammarSession.mode === "retry" ? "retry" : grammarSession.mode === "adaptive" ? "adaptive" : "full";
     const correct = grammarScore();
     const total = order.length;
-    safeSave("msp_grammar_quiz_stats", {
-      attempts,
-      lastDate: TODAY_KEY,
-      lastCorrect: correct,
-      lastTotal: total
-    }, true);
+    let attempts = null;
+    if (mode !== "adaptive") {
+      const prev = lsGet("msp_grammar_quiz_stats", null) || {};
+      attempts = (Number(prev.attempts) || 0) + 1;
+      safeSave("msp_grammar_quiz_stats", {
+        attempts,
+        lastDate: TODAY_KEY,
+        lastCorrect: correct,
+        lastTotal: total
+      }, true);
+    }
     const items = order.map(grammarItemSnapshot);
+    const info = grammarSession.setInfo || {};
     const entry = {
       id: uid("gh"),
       date: TODAY_KEY,
       timestamp: Date.now(),
       mode,
+      setKind: mode === "adaptive" ? "adaptive" : "base",
+      weakTopics: mode === "adaptive" && Array.isArray(info.weakTopics) ? info.weakTopics.slice() : [],
       attemptNumber: mode === "full" ? attempts : null,
       correct,
       total,
@@ -2153,13 +2966,17 @@
 
   // 시제 영작은 msp_grammar_quiz_stats(객관식 누적)는 건드리지 않고 기록만 mode:"writing"으로 남긴다.
   function saveGrammarWriting() {
-    const items = GRAMMAR_WRITING.map(grammarWriteItem);
+    const order = grammarWriteOrder();
+    const items = order.map((qi) => grammarWriteItem(GRAMMAR_WRITING[qi]));
     const correct = items.filter((it) => it.isCorrect).length;
+    const info = grammarWrite.setInfo || {};
     const entry = {
       id: uid("gh"),
       date: TODAY_KEY,
       timestamp: Date.now(),
       mode: "writing",
+      setKind: info.adaptive ? "adaptive" : "base",
+      weakTopics: info.adaptive && Array.isArray(info.weakTopics) ? info.weakTopics.slice() : [],
       attemptNumber: null,
       correct,
       total: items.length,
@@ -2278,8 +3095,8 @@
     const fixedCount = items.filter((it, i) => !!it.isCorrect && (!grammarFirstTryCorrect(it) || !!(revMap[i] && revMap[i].prev))).length;
     const total = items.length || (Number(e.total) || 0);
     const time = formatGrammarTime(e.timestamp);
-    const mode = e.mode === "retry" ? "retry" : e.mode === "writing" ? "writing" : "full";
-    const modeLabel = mode === "retry" ? "틀린 문제 다시 풀기" : mode === "writing" ? "시제 영작" : "전체 퀴즈";
+    const mode = e.mode === "retry" ? "retry" : e.mode === "writing" ? "writing" : e.mode === "adaptive" ? "adaptive" : "full";
+    const modeLabel = mode === "retry" ? "틀린 문제 다시 풀기" : mode === "writing" ? (e.setKind === "adaptive" ? "시제 영작 · 새 문제" : "시제 영작") : mode === "adaptive" ? "새 문제 · 약점 집중" : "전체 퀴즈";
     const shown = items.map((it, i) => ({ it, rev: revMap[i], everWrong: everWrongFlags[i] })).filter((p) => filter !== "wrong" || p.everWrong);
     return `
       <div class="g-hist-entry ${open ? "open" : ""}" data-ghentry="${esc(e.id)}">
@@ -2291,6 +3108,7 @@
               <span class="g-hist-badge good${stillWrong === 0 ? " perfect" : ""}">${finalCorrect} / ${total} 맞음</span>
               <span class="g-hist-badge bad${stillWrong === 0 ? " zero" : ""}">${stillWrong}개 틀림</span>
               ${fixedCount ? `<span class="g-hist-badge fix">${fixedCount}개 고침</span>` : ""}
+              ${Array.isArray(e.weakTopics) && e.weakTopics.length ? `<span class="g-hist-weak">약점: ${esc(e.weakTopics.join(" · "))}</span>` : ""}
             </span>
           </span>
           <span class="g-hist-caret" aria-hidden="true">${open ? "▾" : "▸"}</span>
@@ -2348,9 +3166,17 @@
     `).join("");
   }
 
+  function grammarAdaptiveButtonHtml(id, sub) {
+    return `<button type="button" class="btn-adaptive" id="${id}">
+        <span class="btn-adaptive-main">새 문제 풀기 (약점 집중)</span>
+        <span class="btn-adaptive-sub">${esc(sub)}</span>
+      </button>`;
+  }
+
   function grammarQuizHtml() {
     const order = grammarSession.order || [];
     const total = order.length;
+    const setInfo = grammarSession.setInfo || { adaptive: false, weakTopics: [] };
     if (grammarSession.done) {
       const correct = grammarScore();
       const wrong = order.filter((qi) => grammarSession.picks[qi] !== GRAMMAR_QUIZ[qi].a);
@@ -2360,10 +3186,11 @@
       const stats = lsGet("msp_grammar_quiz_stats", null);
       return `
         <div class="gq-result">
+          ${grammarSetNoteHtml(setInfo)}
           <div class="gq-score">${correct}<span> / ${total}</span></div>
           <div class="gq-result-msg">${esc(cheer)}</div>
           ${fixed ? `<div class="gq-stats">다시 골라서 고친 문제 ${fixed}개</div>` : ""}
-          ${stats ? `<div class="gq-stats">지금까지 ${Number(stats.attempts) || 1}번 풀었어 · 최근 기록 ${Number(stats.lastCorrect) || 0} / ${Number(stats.lastTotal) || total}</div>` : ""}
+          ${stats ? `<div class="gq-stats">전체 퀴즈 누적 ${Number(stats.attempts) || 1}회 · 최근 기록 ${Number(stats.lastCorrect) || 0} / ${Number(stats.lastTotal) || total}</div>` : ""}
           ${wrong.length ? `<div class="gq-wrong-list">${wrong.map((qi) => {
             const q = GRAMMAR_QUIZ[qi];
             const log = grammarQuizLog(qi);
@@ -2371,8 +3198,9 @@
             return `<div class="gq-wrong-row"><span class="gq-wrong-topic">${esc(q.topic)}</span>${esc(q.q)} → <b class="g-text-ok">${esc(q.opts[q.a])}</b>${last ? ` <span class="g-text-wrong">내 답: ${esc(grammarAttemptText(last))}</span>` : ""}</div>`;
           }).join("")}</div>` : ""}
           <div class="gq-actions">
+            ${grammarAdaptiveButtonHtml("gqAdaptive", setInfo.adaptive ? "방금 틀린 유형과 최근 약점 위주로 새 10문제" : "자주 틀리는 유형 위주로 새 10문제")}
             ${wrong.length ? `<button type="button" class="btn-primary" id="gqWrongOnly">틀린 문제만 다시 풀기 (${wrong.length})</button>` : ""}
-            <button type="button" class="btn-secondary" id="gqAll">전체 다시 풀기</button>
+            <button type="button" class="btn-secondary" id="gqAll">${setInfo.adaptive ? "기본 15문항 풀기" : "전체 다시 풀기"}</button>
             <button type="button" class="btn-secondary" id="gqViewHistory">이번 풀이 기록 보기</button>
           </div>
         </div>`;
@@ -2387,6 +3215,7 @@
     const picked = last ? last.index : undefined;
     const corrected = showFeedback && last.isCorrect && log.length > 1;
     return `
+      ${grammarSetNoteHtml(setInfo)}
       <div class="gq-head">
         <span class="badge">${esc(q.topic)}</span>
         <span class="gq-progress">${grammarSession.idx + 1} / ${total}</span>
@@ -2420,9 +3249,11 @@
   }
 
   function grammarWritingHtml() {
-    const total = GRAMMAR_WRITING.length;
+    const order = grammarWriteOrder();
+    const total = order.length;
+    const setInfo = grammarWrite.setInfo || { adaptive: false, weakTopics: [] };
     if (grammarWrite.done) {
-      const items = GRAMMAR_WRITING.map(grammarWriteItem);
+      const items = order.map((qi) => grammarWriteItem(GRAMMAR_WRITING[qi]));
       const correct = items.filter((it) => it.isCorrect).length;
       const fixed = items.filter((it) => it.isCorrect && !it.firstTryCorrect).length;
       const wrong = items.filter((it) => !it.isCorrect);
@@ -2430,23 +3261,26 @@
       const cheer = pct === 100 ? "완벽해! 시제 영작까지 다 잡았어." : pct >= 75 ? "아주 좋아! 틀린 문장만 다시 써 보자." : pct >= 50 ? "조금만 더! 이유를 읽고 다시 써 보자." : "괜찮아, 핵심 개념 다시 보고 한 번 더 해보자.";
       return `
         <div class="gq-result">
+          ${grammarSetNoteHtml(setInfo)}
           <div class="gq-score">${correct}<span> / ${total}</span></div>
           <div class="gq-result-msg">${esc(cheer)}</div>
           ${fixed ? `<div class="gq-stats">처음에 틀려서 고친 문장 ${fixed}개</div>` : ""}
           ${wrong.length ? `<div class="gq-wrong-list">${wrong.map((it) => `<div class="gq-wrong-row"><span class="gq-wrong-topic">${esc(it.topic)}</span>${esc(it.prompt)} → <b class="g-text-ok">${esc(it.correctText)}</b></div>`).join("")}</div>` : ""}
           <div class="gq-actions">
-            <button type="button" class="btn-primary" id="gwAll">전체 다시 쓰기</button>
+            ${grammarAdaptiveButtonHtml("gwAdaptive", setInfo.adaptive ? "방금 틀린 시제와 최근 약점 위주로 새 8문장" : "자주 틀리는 시제 위주로 새 8문장")}
+            <button type="button" class="btn-secondary" id="gwAll">${setInfo.adaptive ? "기본 8문항 다시 쓰기" : "전체 다시 쓰기"}</button>
             <button type="button" class="btn-secondary" id="gwViewHistory">이번 풀이 기록 보기</button>
           </div>
         </div>`;
     }
-    const q = GRAMMAR_WRITING[grammarWrite.idx];
+    const q = GRAMMAR_WRITING[order[grammarWrite.idx]];
     const log = grammarWriteLog(q.id);
     const last = log.length ? log[log.length - 1] : null;
     const showFeedback = log.length > 0 && !grammarWrite.editing;
     const inputVal = showFeedback ? "" : grammarWrite.draft;
     const nextLabel = grammarWrite.idx < total - 1 ? "다음 문제 →" : "결과 보기";
     return `
+      ${grammarSetNoteHtml(setInfo)}
       <div class="gq-head">
         <span class="badge">${esc(q.topic)}</span>
         <span class="gq-progress">${grammarWrite.idx + 1} / ${total}</span>
@@ -2475,6 +3309,7 @@
 
   function grammarCardHtml() {
     if (grammarSession.view === "quiz" && !grammarSession.order) grammarStartQuiz(false);
+    if (grammarSession.view === "writing" && !grammarWrite.order) grammarWriteRestart();
     const view = grammarSession.view;
     const body = view === "quiz" ? grammarQuizHtml() : view === "writing" ? grammarWritingHtml() : view === "history" ? grammarHistoryHtml() : grammarConceptHtml();
     return `
@@ -2538,6 +3373,13 @@
     if (onlyWrong) onlyWrong.onclick = () => { grammarStartQuiz(true); renderReview(); };
     const again = wrap.querySelector("#gqAll");
     if (again) again.onclick = () => { grammarStartQuiz(false); renderReview(); };
+    const gqAdaptive = wrap.querySelector("#gqAdaptive");
+    if (gqAdaptive) gqAdaptive.onclick = () => {
+      grammarStartAdaptiveQuiz();
+      renderReview();
+      const card = document.getElementById("grammarCard");
+      if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "start" });
+    };
     const quizHistory = wrap.querySelector("#gqViewHistory");
     if (quizHistory) quizHistory.onclick = () => { grammarSession.view = "history"; renderReview(); };
 
@@ -2552,7 +3394,7 @@
       const inp = wrap.querySelector("#gwInput");
       const raw = inp ? inp.value : grammarWrite.draft;
       if (!raw || !raw.trim()) { showToast("영어로 답을 써 주세요"); return; }
-      const q = GRAMMAR_WRITING[grammarWrite.idx];
+      const q = GRAMMAR_WRITING[grammarWriteOrder()[grammarWrite.idx]];
       const res = grammarGradeWriting(q, raw);
       const log = grammarWriteLog(q.id).slice();
       log.push({ n: log.length + 1, text: raw.trim().replace(/\s+/g, " "), isCorrect: !!res.correct, why: res.why || q.why });
@@ -2571,7 +3413,7 @@
     };
     const gwNext = wrap.querySelector("#gwNext");
     if (gwNext) gwNext.onclick = () => {
-      if (grammarWrite.idx < GRAMMAR_WRITING.length - 1) {
+      if (grammarWrite.idx < grammarWriteOrder().length - 1) {
         grammarWrite.idx += 1;
         grammarWrite.draft = "";
         grammarWrite.editing = false;
@@ -2587,6 +3429,13 @@
     };
     const gwAll = wrap.querySelector("#gwAll");
     if (gwAll) gwAll.onclick = () => { grammarWriteRestart(); renderReview(); };
+    const gwAdaptive = wrap.querySelector("#gwAdaptive");
+    if (gwAdaptive) gwAdaptive.onclick = () => {
+      grammarWriteStartAdaptive();
+      renderReview();
+      const card = document.getElementById("grammarCard");
+      if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "start" });
+    };
     const gwHist = wrap.querySelector("#gwViewHistory");
     if (gwHist) gwHist.onclick = () => { grammarSession.view = "history"; renderReview(); };
 
@@ -2770,10 +3619,14 @@
       wrap.querySelector("#btnMomSave").onclick = () => {
         const text = wrap.querySelector("#setMomIn").value.trim();
         if (!text) return;
-        if (safeSave("msp_mom_letter", { text, date: TODAY_KEY, read: false })) renderSettings();
+        if (safeSave("msp_mom_letter", { text, date: TODAY_KEY, read: false })) {
+          // 방금 쓴 메시지는 엄마 화면에서는 바로 띄우지 않는다 (다시 열 때 크게 표시)
+          momPopupState.dismissedKey = momLetterKey(lsGet("msp_mom_letter", { text: "", date: "", read: false }));
+          renderSettings();
+        }
       };
       const del = wrap.querySelector("#btnMomDel");
-      if (del) del.onclick = () => { if (safeSave("msp_mom_letter", { text: "", date: "", read: false })) renderSettings(); };
+      if (del) del.onclick = () => { if (safeSave("msp_mom_letter", { text: "", date: "", read: false })) { momPopupState.dismissedKey = ""; renderSettings(); } };
     }
     wrap.querySelector("#btnApplyTerm").onclick = () => { safeSave("msp_term", activeTerm === "vacation" ? "semester" : "vacation"); renderAll(); };
     wrap.querySelectorAll("[data-eterm]").forEach((b) => {
@@ -2891,6 +3744,7 @@
   function renderAll() {
     renderHeader();
     switchTab(state.activeTab);
+    maybeShowMomPopup();
   }
 
   function bindGlobalEvents() {
@@ -2912,6 +3766,10 @@
       renderToday();
       showToast("엄마의 한마디를 확인했어요 ♡");
     };
+    document.getElementById("momLetterOpenBtn").onclick = () => maybeShowMomPopup(true);
+    document.getElementById("momPopupOk").onclick = () => momPopupClose(true);
+    document.getElementById("momPopupClose").onclick = () => momPopupClose(true);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeShowMomPopup(); });
     document.querySelectorAll(".nav-btn").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
     document.getElementById("tab-today").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action]");
@@ -2928,7 +3786,21 @@
   window.MSP = {
     renderAll: renderAll,
     switchTab: switchTab,
-    showToast: showToast
+    showToast: showToast,
+    maybeShowMomPopup: maybeShowMomPopup
+  };
+
+  // 검증 스크립트용 (화면에는 보이지 않음)
+  window.MSP_GRAMMAR = {
+    quiz: GRAMMAR_QUIZ,
+    writing: GRAMMAR_WRITING,
+    baseQuizCount: GRAMMAR_QUIZ_BASE_COUNT,
+    baseWritingCount: GRAMMAR_WRITING_BASE_COUNT,
+    normalize: grammarNormalize,
+    gradeWriting: grammarGradeWriting,
+    buildAdaptive: grammarBuildAdaptive,
+    weakTopics: grammarWeakTopics,
+    canonTopic: grammarCanonTopic
   };
 
   seedIfNeeded();

@@ -47,6 +47,7 @@
                 <button type="button" class="mini-btn pink" id="momLetterReadBtn">읽었어요 ♡</button>
               </div>
               <div class="mom-letter-body" id="momLetterText"></div>
+              <button type="button" class="mom-letter-open" id="momLetterOpenBtn">크게 다시 보기</button>
             </div>
 
             <!-- 3. 오늘의 학습 달성률 (오늘 필수 공부만 계산) -->
@@ -207,6 +208,17 @@
         <button type="button" class="icon-btn" id="modalCloseBtn" aria-label="닫기">✕</button>
       </div>
       <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- 💌 엄마의 한마디 — 플래너를 켤 때마다 화면 가운데 큰 팝업 -->
+  <div class="mom-popup-backdrop" id="momPopupBackdrop" role="dialog" aria-modal="true" aria-labelledby="momPopupLabel">
+    <div class="mom-popup-card" id="momPopupCard">
+      <button type="button" class="mom-popup-close" id="momPopupClose" aria-label="닫기">✕</button>
+      <div class="mom-popup-label" id="momPopupLabel">💌 엄마의 한마디</div>
+      <div class="mom-popup-date" id="momPopupDate"></div>
+      <div class="mom-popup-body" id="momPopupBody"></div>
+      <button type="button" class="btn-primary mom-popup-ok" id="momPopupOk">확인했어요</button>
     </div>
   </div>
 
