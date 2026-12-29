@@ -43,6 +43,8 @@
   --accent-text: var(--jw-text);
   --ok: #1D7A4C;
   --ok-soft: #E2F4EA;
+  --fixed: #1565C0;
+  --fixed-soft: #E7F1FC;
   --bad: #C0392B;
   --bad-soft: #FBE9E7;
   --warn: #B26B00;
@@ -68,6 +70,8 @@
     --sw-text: #F6BC99;
     --ok: #52C289;
     --ok-soft: #1B3628;
+    --fixed: #64B5F6;
+    --fixed-soft: #182B3C;
     --bad: #EB6E60;
     --bad-soft: #3B211F;
     --warn: #F0B44C;
@@ -253,6 +257,7 @@ body {
 }
 
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.fixed { background: var(--fixed-soft); color: var(--fixed); }
 .tag.warn { background: var(--warn-soft); color: var(--warn); }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
 
@@ -436,6 +441,50 @@ body {
   color: #FFF;
 }
 
+.opt-btn.selected-fixed {
+  border-color: var(--fixed);
+  background: var(--fixed-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.opt-btn.selected-fixed .opt-num {
+  background: var(--fixed);
+  border-color: var(--fixed);
+  color: #FFF;
+}
+
+.opt-btn.prev-wrong {
+  border-color: rgba(192, 57, 43, 0.55);
+  border-style: dashed;
+}
+.opt-btn.prev-wrong .opt-num {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.opt-btn:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.opt-btn:disabled:active { transform: none; }
+
+.opt-text { flex: 1 1 auto; min-width: 0; }
+
+.opt-badge {
+  margin-left: auto;
+  flex-shrink: 0;
+  align-self: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  border: 1px solid var(--bad);
+  white-space: nowrap;
+}
+
 .opt-btn.reveal-correct {
   border-color: var(--ok);
   border-style: dashed;
@@ -449,8 +498,72 @@ body {
   line-height: 1.55;
 }
 .feedback.ok { background: var(--ok-soft); color: var(--text); }
+.feedback.fixed { background: var(--fixed-soft); color: var(--text); }
 .feedback.bad { background: var(--bad-soft); color: var(--text); }
 .feedback strong { display: block; margin-bottom: 4px; }
+
+.fb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.fb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 6px 11px;
+  border-radius: 999px;
+  color: #FFF;
+}
+.fb-badge.good { background: var(--ok); }
+.fb-badge.fixed { background: var(--fixed); }
+.fb-badge.bad { background: var(--bad); }
+@media (prefers-color-scheme: dark) {
+  .fb-badge.good { color: #0E1F17; }
+  .fb-badge.fixed { color: #0C1B2A; }
+  .fb-badge.bad { color: #2A0F0D; }
+}
+.fb-picks {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 11px;
+  margin-bottom: 9px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.fb-picked { color: var(--text); }
+.fb-k {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 6px;
+}
+.feedback .fb-picked strong { display: inline; margin: 0 3px 0 0; }
+.fb-chain { margin-top: 5px; font-size: 13px; line-height: 1.6; color: var(--text-muted); }
+.chain-step { font-weight: 700; white-space: nowrap; }
+.chain-step.step-ok { color: var(--ok); }
+.chain-step.step-bad { color: var(--bad); }
+.chain-arrow { margin: 0 5px; color: var(--text-muted); }
+.feedback .fb-answer { margin-top: 6px; font-weight: 600; }
+.feedback .fb-answer strong { display: inline; margin: 0; }
+.fb-exp { color: var(--text); }
+
+.retry-note {
+  background: var(--bad-soft);
+  border-radius: 11px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.retry-note strong { color: var(--bad); }
 
 .hint-btn {
   appearance: none;
@@ -489,6 +602,15 @@ body {
   cursor: pointer;
 }
 .retry-btn:active { transform: scale(0.97); }
+
+.retry-btn.retry-big {
+  width: 100%;
+  min-height: 50px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 13px;
+  margin-top: 12px;
+}
 
 /* Vocab filter chips */
 .chip-row {
@@ -594,6 +716,210 @@ body {
   border-radius: 10px;
   cursor: pointer;
 }
+
+/* Mom record tab: summary, filter items, mom check */
+.rec-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.sum-tile {
+  appearance: none;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 11px 6px;
+  cursor: pointer;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 68px;
+  color: var(--text);
+}
+.sum-tile:active { transform: scale(0.97); }
+.sum-tile .sum-num {
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 24px;
+  line-height: 1.05;
+}
+.sum-tile.good .sum-num { color: var(--ok); }
+.sum-tile.fixed .sum-num { color: var(--fixed); }
+.sum-tile.bad .sum-num { color: var(--bad); }
+.sum-tile .sum-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.sum-tile.good.active { border-color: var(--ok); background: var(--ok-soft); }
+.sum-tile.fixed.active { border-color: var(--fixed); background: var(--fixed-soft); }
+.sum-tile.bad.active { border-color: var(--bad); background: var(--bad-soft); }
+.sum-tile.active .sum-lbl { color: var(--text); }
+.rec-summary-sub {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+.rec-count {
+  font-family: Pretendard, sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+.rec-chips { margin-bottom: 10px; }
+
+.rec-item {
+  border: 1.5px solid var(--border);
+  border-radius: 15px;
+  padding: 12px 13px;
+  margin-bottom: 10px;
+  background: var(--bg);
+}
+.rec-item:last-child { margin-bottom: 0; }
+.rec-item.is-checked { background: var(--surface-soft); }
+
+.rec-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.rec-badge.good { background: var(--ok-soft); color: var(--ok); }
+.rec-badge.fixed { background: var(--fixed-soft); color: var(--fixed); }
+.rec-badge.bad { background: var(--bad-soft); color: var(--bad); }
+
+.mom-check {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mom-check:active { transform: scale(0.97); }
+.mom-check .chk-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  color: #FFF;
+}
+.mom-check.on {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.mom-check.on .chk-mark {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.rec-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.42;
+  color: var(--text);
+}
+.rec-stem {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+.rec-chain {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.rec-chain strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.rec-picks {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rp {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rp-step {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.rp-bad .rp-step { background: var(--bad-soft); color: var(--bad); }
+.rp-ok .rp-step { background: var(--ok-soft); color: var(--ok); }
+.rp strong { flex-shrink: 0; }
+.rp-bad strong { color: var(--bad); }
+.rp-ok strong { color: var(--ok); }
+.rp-text { flex: 1 1 120px; min-width: 0; color: var(--text); }
+.rp-res {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.rec-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 9px;
+}
+.rec-jump {
+  appearance: none;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.rec-jump.jump-retry {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFF;
+}
+.rec-jump:active { transform: scale(0.97); }
 
 /* Modal for confirm */
 .modal-backdrop {
@@ -1353,11 +1679,22 @@ let kid = sessionStorage.getItem("js_kid") || "jw";
 let tab = sessionStorage.getItem("js_tab") || "lit";
 let openSetId = sessionStorage.getItem("js_set") || null;
 let vocabCat = sessionStorage.getItem("js_vcat") || "전체";
+let recFilter = sessionStorage.getItem("js_recfilter") || null;
 let shownHints = {};
 let pendingModalAction = null;
 
+const CIRCLED = ["①", "②", "③", "④"];
+function circ(i) { return (i >= 0 && i < CIRCLED.length) ? CIRCLED[i] : String((i || 0) + 1); }
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function kLit(kidId, setId, qId) { return `${kidId}_lit_${setId}_${qId}`; }
 function kVocab(kidId, vId) { return `${kidId}_v_${vId}`; }
+function kLitChk(kidId, setId, qId) { return `${kidId}_chk_lit_${setId}_${qId}`; }
+function kVocabChk(kidId, vId) { return `${kidId}_chk_v_${vId}`; }
 function getVal(key) { return localStorage.getItem(key); }
 function setVal(key, val) { localStorage.setItem(key, val); }
 function delVal(key) { localStorage.removeItem(key); }
@@ -1372,6 +1709,32 @@ function getVocabStatus(kidId, vId) {
   const raw = getVal(kVocab(kidId, vId));
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { return null; }
+}
+
+// 시도 기록을 공통 형태로 정리한다.
+// 새 포맷 { c, ok, tries, retry, first, history } → history 그대로
+// 옛 포맷 { c, ok, tries, retry } → 남아 있는 정보로 history를 복원
+function baseHistory(st) {
+  if (!st) return [];
+  if (Array.isArray(st.history) && st.history.length) {
+    return st.history.map(h => ({ c: (typeof h.c === "number" ? h.c : null), ok: !!h.ok }));
+  }
+  if (!st.ok) return [{ c: (typeof st.c === "number" ? st.c : null), ok: false }];
+  if ((st.tries || 1) > 1) return [{ c: null, ok: false }, { c: st.c, ok: true }];
+  return [{ c: st.c, ok: true }];
+}
+
+// kind: good(한 번에 정답) · fixed(고쳐서 정답) · bad(다시 풀 오답)
+function getStatusInfo(st, ans) {
+  if (!st) return null;
+  const attempts = baseHistory(st);
+  const hasHistory = Array.isArray(st.history) && st.history.length > 0;
+  const first = (typeof st.first === "number")
+    ? st.first
+    : (hasHistory ? attempts[0].c : (attempts.length && attempts[0].c !== null ? attempts[0].c : st.c));
+  const firstOk = attempts.length ? !!attempts[0].ok : !!st.ok;
+  const kind = !st.ok ? "bad" : (firstOk ? "good" : "fixed");
+  return { kind, first, attempts };
 }
 
 function showToast(msg) {
@@ -1431,9 +1794,15 @@ function answerLit(setId, qId, choiceIdx) {
   const q = set.questions.find(item => item.id === qId);
   const ok = choiceIdx === q.ans;
   const prev = getLitStatus(kid, setId, qId);
-  const payload = { c: choiceIdx, ok, tries: (prev?.tries || 0) + 1, retry: false };
+  const prevHist = baseHistory(prev);
+  const first = prev
+    ? ((typeof prev.first === "number") ? prev.first : (prevHist.length && prevHist[0].c !== null ? prevHist[0].c : prev.c))
+    : choiceIdx;
+  const history = [...prevHist, { c: choiceIdx, ok }];
+  const payload = { c: choiceIdx, ok, tries: (prev?.tries || 0) + 1, retry: false, first, history };
   setVal(kLit(kid, setId, qId), JSON.stringify(payload));
-  showToast(ok ? "정답이야!" : "아쉽다! 해설 보고 다시 풀어 봐.");
+  const fixedNow = ok && history.length > 1 && !history[0].ok;
+  showToast(fixedNow ? "고쳐서 정답! 👍" : ok ? "정답이야!" : "아쉽다! 해설 보고 다시 풀어 봐.");
   render();
 }
 
@@ -1448,9 +1817,15 @@ function answerVocab(vId, choiceIdx) {
   const v = VOCAB_ITEMS.find(item => item.id === vId);
   const ok = choiceIdx === v.ans;
   const prev = getVocabStatus(kid, vId);
-  const payload = { c: choiceIdx, ok, tries: (prev?.tries || 0) + 1, retry: false };
+  const prevHist = baseHistory(prev);
+  const first = prev
+    ? ((typeof prev.first === "number") ? prev.first : (prevHist.length && prevHist[0].c !== null ? prevHist[0].c : prev.c))
+    : choiceIdx;
+  const history = [...prevHist, { c: choiceIdx, ok }];
+  const payload = { c: choiceIdx, ok, tries: (prev?.tries || 0) + 1, retry: false, first, history };
   setVal(kVocab(kid, vId), JSON.stringify(payload));
-  showToast(ok ? "어휘 마스터!" : "힌트랑 뜻 보고 다시 도전!");
+  const fixedNow = ok && history.length > 1 && !history[0].ok;
+  showToast(fixedNow ? "고쳐서 정답! 👍" : ok ? "어휘 마스터!" : "힌트랑 뜻 보고 다시 도전!");
   render();
 }
 
@@ -1462,39 +1837,47 @@ function retryVocab(vId) {
 }
 
 function computeStats(kidId) {
-  let litTotal = 0, litDone = 0, litOk = 0, litWrong = 0;
+  let litTotal = 0, litDone = 0, litOk = 0, litWrong = 0, litGood = 0, litFixed = 0;
   LIT_SETS.forEach(s => {
     s.questions.forEach(q => {
       litTotal++;
       const st = getLitStatus(kidId, s.id, q.id);
       if (st) {
         litDone++;
-        if (st.ok) litOk++;
-        else litWrong++;
+        const kind = getStatusInfo(st, q.ans).kind;
+        if (kind === "bad") litWrong++;
+        else { litOk++; if (kind === "good") litGood++; else litFixed++; }
       }
     });
   });
 
-  let vTotal = VOCAB_ITEMS.length, vDone = 0, vOk = 0, vWrong = 0;
+  let vTotal = VOCAB_ITEMS.length, vDone = 0, vOk = 0, vWrong = 0, vGood = 0, vFixed = 0;
   VOCAB_ITEMS.forEach(v => {
     const st = getVocabStatus(kidId, v.id);
     if (st) {
       vDone++;
-      if (st.ok) vOk++;
-      else vWrong++;
+      const kind = getStatusInfo(st, v.ans).kind;
+      if (kind === "bad") vWrong++;
+      else { vOk++; if (kind === "good") vGood++; else vFixed++; }
     }
   });
 
-  return { litTotal, litDone, litOk, litWrong, vTotal, vDone, vOk, vWrong };
+  return { litTotal, litDone, litOk, litWrong, litGood, litFixed, vTotal, vDone, vOk, vWrong, vGood, vFixed };
 }
 
 function openResetModal() {
   const name = kid === "jw" ? "주원" : "시원";
   document.getElementById("modalTitle").textContent = `${name}이 기록을 초기화할까?`;
-  document.getElementById("modalDesc").textContent = `${name}이가 푼 비문학·어휘 답안 기록만 지워지고, 다른 아이 기록은 그대로 남아.`;
+  document.getElementById("modalDesc").textContent = `${name}이가 푼 비문학·어휘 답안 기록과 엄마 확인 체크만 지워지고, 다른 아이 기록은 그대로 남아.`;
   pendingModalAction = () => {
-    LIT_SETS.forEach(s => s.questions.forEach(q => delVal(kLit(kid, s.id, q.id))));
-    VOCAB_ITEMS.forEach(v => delVal(kVocab(kid, v.id)));
+    LIT_SETS.forEach(s => s.questions.forEach(q => {
+      delVal(kLit(kid, s.id, q.id));
+      delVal(kLitChk(kid, s.id, q.id));
+    }));
+    VOCAB_ITEMS.forEach(v => {
+      delVal(kVocab(kid, v.id));
+      delVal(kVocabChk(kid, v.id));
+    });
     closeModal();
     showToast(`${name}이 기록을 새로 시작했어.`);
     render();
@@ -1529,12 +1912,14 @@ function renderHero() {
 
 function renderLitList() {
   const cards = LIT_SETS.map((s, idx) => {
-    let ok = 0, wrong = 0, done = 0;
+    let ok = 0, wrong = 0, done = 0, fixed = 0;
     s.questions.forEach(q => {
       const st = getLitStatus(kid, s.id, q.id);
       if (st) {
         done++;
-        if (st.ok) ok++; else wrong++;
+        const kind = getStatusInfo(st, q.ans).kind;
+        if (kind === "bad") wrong++;
+        else { ok++; if (kind === "fixed") fixed++; }
       }
     });
     const pct = Math.round((ok / s.questions.length) * 100);
@@ -1555,12 +1940,69 @@ function renderLitList() {
         </div>
         <h3 class="set-title">${s.title}</h3>
         <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
-        <div class="set-meta">${done === 0 ? `아직 안 품 · ${s.questions.map(q => q.type).join("·")} ${s.questions.length}문제` : `맞힘 ${ok} / ${s.questions.length}`}</div>
+        <div class="set-meta">${done === 0 ? `아직 안 품 · ${s.questions.map(q => q.type).join("·")} ${s.questions.length}문제` : `맞힘 ${ok} / ${s.questions.length}${fixed > 0 ? ` · 고쳐서 ${fixed}` : ""}`}</div>
       </button>
     `;
   }).join("");
 
   return `<div class="set-grid">${cards}</div>`;
+}
+
+function optionHtml(opt, oi, ans, st, info, answered, handler) {
+  let cls = "opt-btn";
+  const prevWrongNums = [];
+  if (info) {
+    info.attempts.forEach((a, ai) => {
+      if (!a.ok && a.c === oi) prevWrongNums.push(ai + 1);
+    });
+  }
+  if (answered) {
+    if (st.c === oi && st.ok) cls += (info.kind === "fixed" ? " selected-fixed" : " selected-correct");
+    else if (st.c === oi && !st.ok) cls += " selected-wrong";
+    else if (!st.ok && oi === ans) cls += " reveal-correct";
+    else if (prevWrongNums.length) cls += " prev-wrong";
+  } else if (st && st.retry) {
+    if (prevWrongNums.length) cls += " prev-wrong";
+  }
+  const badges = prevWrongNums.map(n => `<span class="opt-badge">${n}차</span>`).join("");
+  return `
+    <button class="${cls}" ${answered ? "disabled" : `onclick="${handler}"`}>
+      <span class="opt-num">${oi + 1}</span>
+      <span class="opt-text">${esc(opt)}</span>
+      ${badges}
+    </button>
+  `;
+}
+
+function chainHtml(attempts) {
+  return attempts.map((a, i) => {
+    const hasC = a.c !== null && a.c !== undefined;
+    return `<span class="chain-step ${a.ok ? "step-ok" : "step-bad"}">${i + 1}차: ${hasC ? circ(a.c) + "번" : "?"}(${a.ok ? "정답" : "오답"})</span>`;
+  }).join('<span class="chain-arrow">→</span>');
+}
+
+function retryNoteText(info) {
+  const wrongs = info.attempts.filter(a => !a.ok && a.c !== null && a.c !== undefined);
+  const nums = [...new Set(wrongs.map(a => circ(a.c) + "번"))];
+  if (!nums.length) return "정답을 다시 골라 봐!";
+  return `${wrongs.length === 1 ? "1차에 고른" : "앞서 고른"} <strong>${nums.join(", ")} 보기</strong>는 오답이야. 다시 골라 봐!`;
+}
+
+function feedbackHtml(kind, st, info, opts, ans, expHtml, retryCall) {
+  const label = kind === "good" ? "한 번에 정답" : kind === "fixed" ? "고쳐서 정답" : "다시 풀 오답";
+  const mark = kind === "bad" ? "✗" : "✓";
+  return `
+    <div class="feedback ${kind}">
+      <div class="fb-head"><span class="fb-badge ${kind}">${mark} ${label}</span></div>
+      <div class="fb-picks">
+        <div class="fb-picked"><span class="fb-k">내가 고른 답</span><strong>${circ(st.c)}번</strong> ${esc(opts[st.c])}</div>
+        ${info.attempts.length > 1 ? `<div class="fb-chain">${chainHtml(info.attempts)}</div>` : ""}
+      </div>
+      ${kind === "bad" ? `<div class="fb-answer">정답은 <strong>${circ(ans)}번</strong> ${esc(opts[ans])}</div>` : ""}
+      <div class="fb-exp">${expHtml}</div>
+      ${kind === "bad" ? `<div><button class="retry-btn retry-big" onclick="${retryCall}">다시 풀어 보기</button></div>` : ""}
+    </div>
+  `;
 }
 
 function renderLitDetail(setId) {
@@ -1569,41 +2011,28 @@ function renderLitDetail(setId) {
 
   const qs = s.questions.map((q, qi) => {
     const st = getLitStatus(kid, s.id, q.id);
-    const answered = st && !st.retry;
-    const optsHtml = q.opts.map((opt, oi) => {
-      let cls = "opt-btn";
-      if (answered) {
-        if (st.c === oi && st.ok) cls += " selected-correct";
-        else if (st.c === oi && !st.ok) cls += " selected-wrong";
-        else if (!st.ok && oi === q.ans) cls += " reveal-correct";
-      }
-      return `
-        <button class="${cls}" ${answered ? "disabled" : `onclick="answerLit('${s.id}','${q.id}',${oi})"`}>
-          <span class="opt-num">${oi + 1}</span>
-          <span>${opt}</span>
-        </button>
-      `;
-    }).join("");
+    const info = st ? getStatusInfo(st, q.ans) : null;
+    const answered = !!(st && !st.retry);
+    const optsHtml = q.opts.map((opt, oi) =>
+      optionHtml(opt, oi, q.ans, st, info, answered, `answerLit('${s.id}','${q.id}',${oi})`)
+    ).join("");
+
+    const retryNote = (st && st.retry && info) ? `<div class="retry-note">${retryNoteText(info)}</div>` : "";
 
     let fbHtml = "";
     if (answered) {
-      fbHtml = `
-        <div class="feedback ${st.ok ? "ok" : "bad"}">
-          <strong>${st.ok ? "정답!" : "아쉬워! 다시 생각해 볼까?"}</strong>
-          ${q.exp}
-          ${!st.ok ? `<div><button class="retry-btn" onclick="retryLit('${s.id}','${q.id}')">다시 풀어 보기</button></div>` : ""}
-        </div>
-      `;
+      fbHtml = feedbackHtml(info.kind, st, info, q.opts, q.ans, q.exp, `retryLit('${s.id}','${q.id}')`);
     }
 
     return `
-      <div class="q-card">
+      <div class="q-card" id="q-${s.id}-${q.id}">
         <div class="q-head">
           <span class="q-num">${qi + 1}번</span>
           <span class="tag">${q.type}</span>
         </div>
         <p class="q-stem">${q.stem}</p>
         ${q.quote ? `<div class="q-quote">${q.quote}</div>` : ""}
+        ${retryNote}
         <div class="options">${optsHtml}</div>
         ${fbHtml}
       </div>
@@ -1631,21 +2060,11 @@ function renderVocab() {
 
   const cards = list.map((v, i) => {
     const st = getVocabStatus(kid, v.id);
-    const answered = st && !st.retry;
-    const optsHtml = v.opts.map((opt, oi) => {
-      let cls = "opt-btn";
-      if (answered) {
-        if (st.c === oi && st.ok) cls += " selected-correct";
-        else if (st.c === oi && !st.ok) cls += " selected-wrong";
-        else if (!st.ok && oi === v.ans) cls += " reveal-correct";
-      }
-      return `
-        <button class="${cls}" ${answered ? "disabled" : `onclick="answerVocab('${v.id}',${oi})"`}>
-          <span class="opt-num">${oi + 1}</span>
-          <span>${opt}</span>
-        </button>
-      `;
-    }).join("");
+    const info = st ? getStatusInfo(st, v.ans) : null;
+    const answered = !!(st && !st.retry);
+    const optsHtml = v.opts.map((opt, oi) =>
+      optionHtml(opt, oi, v.ans, st, info, answered, `answerVocab('${v.id}',${oi})`)
+    ).join("");
 
     const hintOpen = !!shownHints[v.id];
     const hintArea = !answered ? `
@@ -1653,23 +2072,26 @@ function renderVocab() {
       ${hintOpen ? `<div class="hint-box">${v.hint}</div>` : ""}
     ` : "";
 
-    const fbHtml = answered ? `
-      <div class="feedback ${st.ok ? "ok" : "bad"}">
-        <strong>${st.ok ? `정답! · ${v.word}` : `정답은 '${v.opts[v.ans]}'`}</strong>
-        ${v.hint}
-        <div class="vocab-extra">${v.note}</div>
-        ${!st.ok ? `<div><button class="retry-btn" onclick="retryVocab('${v.id}')">다시 풀어 보기</button></div>` : ""}
-      </div>
-    ` : "";
+    const retryNote = (st && st.retry && info) ? `<div class="retry-note">${retryNoteText(info)}</div>` : "";
+
+    let fbHtml = "";
+    if (answered) {
+      const expHtml = `${info.kind !== "bad" ? `<div class="fb-answer">정답! · <strong>${esc(v.word)}</strong></div>` : ""}${v.hint}<div class="vocab-extra">${v.note}</div>`;
+      fbHtml = feedbackHtml(info.kind, st, info, v.opts, v.ans, expHtml, `retryVocab('${v.id}')`);
+    }
+
+    const tagCls = st ? (st.ok ? (info.kind === "fixed" ? "fixed" : "ok") : "warn") : "";
+    const tagTxt = st ? (st.ok ? (info.kind === "fixed" ? "고쳐서 마스터" : "마스터") : "다시 풀기") : v.cat;
 
     return `
-      <div class="q-card">
+      <div class="q-card" id="v-${v.id}">
         <div class="q-head">
           <span class="q-num">어휘 ${i + 1}</span>
-          <span class="tag ${st ? (st.ok ? "ok" : "warn") : ""}">${st ? (st.ok ? "마스터" : "다시 풀기") : v.cat}</span>
+          <span class="tag ${tagCls}">${tagTxt}</span>
         </div>
         <p class="q-stem">${v.sent}</p>
         ${hintArea}
+        ${retryNote}
         <div class="options">${optsHtml}</div>
         ${fbHtml}
       </div>
@@ -1679,66 +2101,208 @@ function renderVocab() {
   return `<div class="chip-row">${chips}</div>${cards}`;
 }
 
-function jumpToWrongLit(setId) {
+function scrollToEl(id) {
+  try {
+    const el = document.getElementById(id);
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function jumpToWrongLit(setId, qId) {
   tab = "lit";
   sessionStorage.setItem("js_tab", "lit");
   openSetId = setId;
   sessionStorage.setItem("js_set", setId);
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (qId) {
+    setTimeout(() => { if (!scrollToEl(`q-${setId}-${qId}`)) window.scrollTo({ top: 0, behavior: "smooth" }); }, 60);
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 }
 
-function jumpToWrongVocab(cat) {
+function jumpToWrongVocab(cat, vId) {
   tab = "vocab";
   sessionStorage.setItem("js_tab", "vocab");
-  vocabCat = cat;
-  sessionStorage.setItem("js_vcat", cat);
+  const v = vId ? VOCAB_ITEMS.find(x => x.id === vId) : null;
+  vocabCat = v ? v.cat : (cat || "전체");
+  sessionStorage.setItem("js_vcat", vocabCat);
   render();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (vId) {
+    setTimeout(() => { if (!scrollToEl(`v-${vId}`)) window.scrollTo({ top: 0, behavior: "smooth" }); }, 60);
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+function setRecFilter(f) {
+  recFilter = f;
+  sessionStorage.setItem("js_recfilter", f);
+  render();
+}
+
+function toggleMomCheck(type, a, b) {
+  const key = type === "lit" ? kLitChk(kid, a, b) : kVocabChk(kid, a);
+  if (getVal(key) === "1") {
+    delVal(key);
+    showToast("엄마 확인을 풀었어.");
+  } else {
+    setVal(key, "1");
+    showToast("엄마 확인 체크!");
+  }
+  render();
+}
+
+function getRecordEntries(kidId) {
+  const entries = [];
+  LIT_SETS.forEach(s => s.questions.forEach(q => {
+    const st = getLitStatus(kidId, s.id, q.id);
+    if (!st) return;
+    entries.push({
+      type: "lit", setId: s.id, qId: q.id,
+      title: s.title, label: q.type, sub: q.stem,
+      opts: q.opts, st, info: getStatusInfo(st, q.ans),
+      order: entries.length,
+      checked: getVal(kLitChk(kidId, s.id, q.id)) === "1"
+    });
+  }));
+  VOCAB_ITEMS.forEach(v => {
+    const st = getVocabStatus(kidId, v.id);
+    if (!st) return;
+    entries.push({
+      type: "vocab", vId: v.id, cat: v.cat, word: v.word,
+      label: v.cat, sub: v.sent,
+      opts: v.opts, st, info: getStatusInfo(st, v.ans),
+      order: entries.length,
+      checked: getVal(kVocabChk(kidId, v.id)) === "1"
+    });
+  });
+  return entries;
+}
+
+function recordItemHtml(e) {
+  const kind = e.info.kind;
+  const label = kind === "good" ? "한 번에 정답" : kind === "fixed" ? "고쳐서 정답" : "다시 풀 오답";
+  const mark = kind === "bad" ? "✗" : "✓";
+  const chainShort = e.info.attempts.map((a, i) =>
+    `${i + 1}차 ${a.c !== null && a.c !== undefined ? circ(a.c) : "?"}`
+  ).join(" → ");
+  const picks = e.info.attempts.map((a, i) => {
+    const hasC = a.c !== null && a.c !== undefined;
+    return `<div class="rp ${a.ok ? "rp-ok" : "rp-bad"}">
+      <span class="rp-step">${i + 1}차</span>
+      <strong>${hasC ? circ(a.c) + "번" : "?"}</strong>
+      <span class="rp-text">${hasC ? esc(e.opts[a.c]) : "(1차 선택은 기록되지 않았어)"}</span>
+      <span class="rp-res">${a.ok ? "정답" : "오답"}</span>
+    </div>`;
+  }).join("");
+  const titleHtml = e.type === "lit"
+    ? `${esc(e.title)} · <strong>${esc(e.label)}</strong>`
+    : `어휘 · <strong>${esc(e.word)}</strong> (${esc(e.label)})`;
+  const jump = e.type === "lit"
+    ? `jumpToWrongLit('${e.setId}','${e.qId}')`
+    : `jumpToWrongVocab('${e.cat}','${e.vId}')`;
+  const check = e.type === "lit"
+    ? `toggleMomCheck('lit','${e.setId}','${e.qId}')`
+    : `toggleMomCheck('vocab','${e.vId}')`;
+  return `
+    <div class="rec-item rec-${kind} ${e.checked ? "is-checked" : ""}" data-kind="${kind}" data-key="${e.type === "lit" ? `${e.setId}-${e.qId}` : e.vId}">
+      <div class="rec-top">
+        <span class="rec-badge ${kind}">${mark} ${label}</span>
+        <button class="mom-check ${e.checked ? "on" : ""}" onclick="${check}" aria-pressed="${e.checked ? "true" : "false"}">
+          <span class="chk-mark">${e.checked ? "✓" : ""}</span> 엄마 확인
+        </button>
+      </div>
+      <div class="rec-title">${titleHtml}</div>
+      <div class="rec-stem">${esc(e.sub)}</div>
+      <div class="rec-chain">선택 기록: <strong>${chainShort}</strong></div>
+      <div class="rec-picks">${picks}</div>
+      <div class="rec-foot">
+        <button class="rec-jump ${kind === "bad" ? "jump-retry" : ""}" onclick="${jump}">${kind === "bad" ? "다시 풀기" : "풀기"}</button>
+      </div>
+    </div>
+  `;
 }
 
 function renderRecord() {
   const jw = computeStats("jw");
   const sw = computeStats("sw");
-
-  const wrongLit = [];
-  LIT_SETS.forEach(s => s.questions.forEach(q => {
-    const st = getLitStatus(kid, s.id, q.id);
-    if (st && !st.ok) wrongLit.push({ setId: s.id, title: s.title, type: q.type, stem: q.stem });
-  }));
-
-  const wrongVocab = [];
-  VOCAB_ITEMS.forEach(v => {
-    const st = getVocabStatus(kid, v.id);
-    if (st && !st.ok) wrongVocab.push(v);
-  });
-
   const name = kid === "jw" ? "주원" : "시원";
+  const stNow = kid === "jw" ? jw : sw;
+  const entries = getRecordEntries(kid);
 
-  const wrongHtml = (wrongLit.length === 0 && wrongVocab.length === 0)
-    ? `<div class="empty-state">아직 쌓인 오답이 없어! 멋지다 👍</div>`
-    : [
-        ...wrongLit.map(w => `
-          <div class="wrong-item">
-            <div>
-              <div class="wi-text">${w.title} · <strong>${w.type}</strong></div>
-              <div class="wi-sub">${w.stem}</div>
-            </div>
-            <button class="retry-btn" style="margin:0;flex-shrink:0;" onclick="jumpToWrongLit('${w.setId}')">풀기</button>
-          </div>
-        `),
-        ...wrongVocab.map(v => `
-          <div class="wrong-item">
-            <div>
-              <div class="wi-text">어휘 · <strong>${v.word}</strong> (${v.cat})</div>
-              <div class="wi-sub">${v.sent}</div>
-            </div>
-            <button class="retry-btn" style="margin:0;flex-shrink:0;" onclick="jumpToWrongVocab('${v.cat}')">풀기</button>
-          </div>
-        `)
-      ].join("");
+  const counts = { good: 0, fixed: 0, bad: 0, all: entries.length };
+  entries.forEach(e => { counts[e.info.kind]++; });
+
+  const chipsDef = [
+    { id: "wrong", label: "다시 풀 오답", count: counts.bad },
+    { id: "fixed", label: "고쳐서 정답", count: counts.fixed },
+    { id: "good", label: "한 번에 정답", count: counts.good },
+    { id: "all", label: "전체", count: counts.all }
+  ];
+  // 기본은 '다시 풀 오답' — 없으면 '전체'로 보여 준다 (직접 고른 경우는 그대로)
+  const filter = (recFilter === null)
+    ? ((counts.bad > 0 || counts.all === 0) ? "wrong" : "all")
+    : recFilter;
+
+  const filterChips = chipsDef.map(c => `
+    <button class="chip ${filter === c.id ? "active" : ""}" onclick="setRecFilter('${c.id}')">${c.label} (${c.count})</button>
+  `).join("");
+
+  let list = entries.slice();
+  if (filter === "wrong") list = list.filter(e => e.info.kind === "bad");
+  else if (filter === "fixed") list = list.filter(e => e.info.kind === "fixed");
+  else if (filter === "good") list = list.filter(e => e.info.kind === "good");
+  else {
+    const rank = { bad: 0, fixed: 1, good: 2 };
+    list.sort((a, b) => rank[a.info.kind] - rank[b.info.kind] || a.order - b.order);
+  }
+
+  let listHtml;
+  if (entries.length === 0) {
+    listHtml = `<div class="empty-state">${name}이가 아직 푼 문제가 없어.<br>비문학이나 문맥 어휘를 풀면 여기에 기록이 쌓여.</div>`;
+  } else if (list.length === 0) {
+    const msg = filter === "wrong" ? `다시 풀 오답이 없어! 멋지다 👍`
+      : filter === "fixed" ? `아직 고쳐서 정답을 맞힌 문제가 없어.`
+      : filter === "good" ? `아직 한 번에 정답을 맞힌 문제가 없어.`
+      : `보여 줄 기록이 없어.`;
+    listHtml = `<div class="empty-state">${msg}</div>`;
+  } else {
+    listHtml = list.map(recordItemHtml).join("");
+  }
+
+  const checkedCount = entries.filter(e => e.checked).length;
 
   return `
+    <section class="compare-card">
+      <h3>${name}이 풀이 한눈에</h3>
+      <div class="rec-summary">
+        <button class="sum-tile good ${filter === "good" ? "active" : ""}" onclick="setRecFilter('good')">
+          <div class="sum-num">${counts.good}</div>
+          <div class="sum-lbl">한 번에 정답</div>
+        </button>
+        <button class="sum-tile fixed ${filter === "fixed" ? "active" : ""}" onclick="setRecFilter('fixed')">
+          <div class="sum-num">${counts.fixed}</div>
+          <div class="sum-lbl">고쳐서 정답</div>
+        </button>
+        <button class="sum-tile bad ${filter === "wrong" ? "active" : ""}" onclick="setRecFilter('wrong')">
+          <div class="sum-num">${counts.bad}</div>
+          <div class="sum-lbl">다시 풀 오답</div>
+        </button>
+      </div>
+      <div class="rec-summary-sub">비문학 ${stNow.litDone}/${stNow.litTotal} · 어휘 ${stNow.vDone}/${stNow.vTotal} · 엄마 확인 ${checkedCount}/${entries.length}</div>
+    </section>
+
+    <section class="compare-card">
+      <h3>${name}이 풀이 기록 <span class="rec-count">${entries.length}개</span></h3>
+      <div class="chip-row rec-chips">${filterChips}</div>
+      ${listHtml}
+    </section>
+
     <section class="compare-card">
       <h3>주원 · 시원 나란히 보기</h3>
       <div class="bar-row">
@@ -1757,11 +2321,6 @@ function renderRecord() {
         <div class="bar-label"><span>시원 문맥 어휘</span><span>${sw.vOk}/${sw.vTotal}</span></div>
         <div class="progress-track"><div class="progress-fill" style="width:${Math.round(sw.vOk/sw.vTotal*100)}%;background:var(--sw)"></div></div>
       </div>
-    </section>
-
-    <section class="compare-card">
-      <h3>${name}이 다시 풀 오답 (${wrongLit.length + wrongVocab.length}개)</h3>
-      ${wrongHtml}
     </section>
 
     <section class="compare-card">
