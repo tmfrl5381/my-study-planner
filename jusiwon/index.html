@@ -133,6 +133,45 @@ body {
   color: var(--text-muted);
 }
 
+.brand { min-width: 0; }
+
+/* Sync status pill (Firebase 저장 상태) */
+.sync-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  --sync-color: #B26B00;
+}
+
+.sync-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sync-color);
+  flex-shrink: 0;
+}
+
+.sync-pill[data-state="saved"] { --sync-color: var(--ok); color: var(--ok); border-color: var(--ok); }
+.sync-pill[data-state="saving"] { --sync-color: var(--warn); color: var(--warn); border-color: var(--warn); }
+.sync-pill[data-state="offline"] { --sync-color: #8A948E; color: var(--text-muted); }
+.sync-pill[data-state="error"] { --sync-color: var(--bad); color: var(--bad); border-color: var(--bad); }
+
+@media (prefers-color-scheme: dark) {
+  .sync-pill { --sync-color: #F0B44C; }
+  .sync-pill[data-state="offline"] { --sync-color: #8F9B95; }
+}
+
 /* Kid switcher */
 .kid-switch {
   display: grid;
@@ -1035,6 +1074,10 @@ body {
       <h1>둥이들 문해력🩷</h1>
       <p>예비초4 · 비문학·문학·문법 &amp; 문맥 어휘</p>
     </div>
+    <div class="sync-pill" id="syncPill" data-state="saving" role="status" aria-live="polite" aria-label="저장 상태: 저장 중…">
+      <span class="sync-dot" aria-hidden="true"></span>
+      <span class="sync-text" id="syncText">저장 중…</span>
+    </div>
   </header>
 
   <div class="kid-switch" role="tablist" aria-label="아이 선택">
@@ -1675,7 +1718,21 @@ const VOCAB_ITEMS = [
   { id: "v32", cat: "세금·경제", word: "면세", sent: "어떤 물건에 세금을 붙이지 않는 것을 ___라고 한다.", hint: "세금을 '면해 준다(없앤다)'는 뜻이야.", opts: ["과세", "면세", "납세", "국세"], ans: 1, note: "한자: 免(면할 면) + 稅(세금 세) · 반대말: 과세(세금을 매김)" }
 ];
 
-let kid = sessionStorage.getItem("js_kid") || "jw";
+// js_kid는 기기(아이패드)마다 "마지막으로 고른 아이"를 기억하는 기기 설정이라
+// sessionStorage가 아니라 localStorage에 두고, Firebase 동기화에서는 제외한다.
+function loadKidPref() {
+  try {
+    const saved = localStorage.getItem("js_kid");
+    if (saved === "jw" || saved === "sw") return saved;
+    const legacy = sessionStorage.getItem("js_kid"); // 예전 버전(sessionStorage) 값이 있으면 한 번만 옮겨 온다
+    if (legacy === "jw" || legacy === "sw") {
+      try { localStorage.setItem("js_kid", legacy); } catch (e) {}
+      return legacy;
+    }
+  } catch (e) {}
+  return "jw";
+}
+let kid = loadKidPref();
 let tab = sessionStorage.getItem("js_tab") || "lit";
 let openSetId = sessionStorage.getItem("js_set") || null;
 let vocabCat = sessionStorage.getItem("js_vcat") || "전체";
@@ -1696,8 +1753,425 @@ function kVocab(kidId, vId) { return `${kidId}_v_${vId}`; }
 function kLitChk(kidId, setId, qId) { return `${kidId}_chk_lit_${setId}_${qId}`; }
 function kVocabChk(kidId, vId) { return `${kidId}_chk_v_${vId}`; }
 function getVal(key) { return localStorage.getItem(key); }
-function setVal(key, val) { localStorage.setItem(key, val); }
-function delVal(key) { localStorage.removeItem(key); }
+function setVal(key, val) {
+  localStorage.setItem(key, val);
+  if (isSyncKey(key)) markLocalChange(key, "put");
+}
+function delVal(key) {
+  const existed = localStorage.getItem(key) !== null;
+  localStorage.removeItem(key);
+  if (isSyncKey(key)) {
+    const hadMeta = Object.prototype.hasOwnProperty.call(getMetaMap(), key);
+    const hadDirty = Object.prototype.hasOwnProperty.call(getDirtyMap(), key);
+    if (existed || hadMeta || hadDirty) markLocalChange(key, "del");
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Firebase Realtime Database 실시간 동기화 (이 앱 전용 노드만)
+//   https://study-planner-4c9a1-default-rtdb.firebaseio.com/planner_5b761850c1f3fe50/jusiwon_literacy
+//   .../keys/<key>.json  : 키의 값(문자열)
+//   .../meta/<key>.json  : 키가 마지막으로 바뀐 시각(Date.now() 숫자)
+// 수진이 My Study Planner의 keys/·meta/ 노드는 절대 읽거나 쓰지 않는다.
+// 동기화 대상은 이 앱 전용 패턴(jw_/sw_ + lit_/v_/chk_lit_/chk_v_)뿐이고,
+// js_kid·js_tab 같은 기기 설정과 msp_* 키는 여기서 절대 다루지 않는다.
+// ─────────────────────────────────────────────────────────────────────────
+const SYNC_BASE = "https://study-planner-4c9a1-default-rtdb.firebaseio.com/planner_5b761850c1f3fe50/jusiwon_literacy";
+const SYNC_KEY_RE = /^(?:jw|sw)_(?:chk_lit_|chk_v_|lit_|v_)/;
+const SYNC_META_STORE = "js_sync_meta";   // 로컬 전용: { key: 마지막으로 주고받은 서버 버전(ms) }
+const SYNC_DIRTY_STORE = "js_sync_dirty"; // 로컬 전용: { key: { op: "put"|"del", ts } } 아직 못 올린 변경
+const SYNC_DEBOUNCE_MS = 200;
+const SYNC_POLL_MS = 10000;
+const SYNC_TIMEOUT_MS = 8000;
+const SYNC_LABELS = { saved: "저장됨", saving: "저장 중…", offline: "오프라인", error: "연결 오류" };
+
+let syncState = "saving";
+let flushTimer = null;
+let flushInFlight = null;
+let pollBusy = false;
+let syncEventsBound = false;
+let syncMerged = false;
+let syncInitRunning = false;
+
+function isSyncKey(key) {
+  return typeof key === "string" && SYNC_KEY_RE.test(key);
+}
+function isOnline() {
+  try { return !(typeof navigator !== "undefined" && navigator && navigator.onLine === false); } catch (e) { return true; }
+}
+function readStoreMap(name) {
+  try {
+    const raw = localStorage.getItem(name);
+    const obj = raw ? JSON.parse(raw) : null;
+    return (obj && typeof obj === "object" && !Array.isArray(obj)) ? obj : {};
+  } catch (e) { return {}; }
+}
+function writeStoreMap(name, obj) {
+  try { localStorage.setItem(name, JSON.stringify(obj)); } catch (e) {}
+}
+function getMetaMap() { return readStoreMap(SYNC_META_STORE); }
+function getDirtyMap() { return readStoreMap(SYNC_DIRTY_STORE); }
+function setMetaTs(key, ts) {
+  const m = getMetaMap();
+  if (ts) m[key] = ts; else delete m[key];
+  writeStoreMap(SYNC_META_STORE, m);
+}
+function setDirtyEntry(key, op, ts) {
+  const d = getDirtyMap();
+  d[key] = { op: op, ts: ts };
+  writeStoreMap(SYNC_DIRTY_STORE, d);
+}
+function clearDirtyEntry(key, ts) {
+  const d = getDirtyMap();
+  if (d[key] && d[key].ts === ts) { delete d[key]; writeStoreMap(SYNC_DIRTY_STORE, d); }
+}
+function listLocalSyncKeys() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (isSyncKey(k)) out.push(k);
+    }
+  } catch (e) {}
+  return out;
+}
+
+function setSyncState(st) {
+  syncState = st;
+  try {
+    const pill = document.getElementById("syncPill");
+    if (pill) {
+      pill.dataset.state = st;
+      if (typeof pill.setAttribute === "function") pill.setAttribute("aria-label", "저장 상태: " + (SYNC_LABELS[st] || st));
+    }
+    const txt = document.getElementById("syncText");
+    if (txt) txt.textContent = SYNC_LABELS[st] || st;
+  } catch (e) {}
+}
+
+function markLocalChange(key, op) {
+  const ts = Date.now();
+  if (op === "put") setMetaTs(key, ts); else setMetaTs(key, 0);
+  setDirtyEntry(key, op, ts);
+  setSyncState("saving");
+  scheduleFlush();
+}
+
+function scheduleFlush(delay) {
+  if (typeof setTimeout !== "function") return;
+  try { if (flushTimer) clearTimeout(flushTimer); } catch (e) {}
+  flushTimer = setTimeout(() => { flushTimer = null; flushDirty(); }, typeof delay === "number" ? delay : SYNC_DEBOUNCE_MS);
+}
+
+function fbUrl(path) { return SYNC_BASE + "/" + path; }
+
+function fbRequest(method, path, body) {
+  return new Promise((resolve, reject) => {
+    if (typeof fetch !== "function") { reject(new Error("fetch unavailable")); return; }
+    let done = false;
+    let timer = null;
+    let controller = null;
+    try { if (typeof AbortController === "function") controller = new AbortController(); } catch (e) { controller = null; }
+    const opts = { method: method, cache: "no-store" };
+    if (body !== undefined) {
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify(body);
+    }
+    if (controller) opts.signal = controller.signal;
+    const finish = (fn, val) => {
+      if (done) return;
+      done = true;
+      if (timer) { try { clearTimeout(timer); } catch (e) {} }
+      fn(val);
+    };
+    timer = setTimeout(() => {
+      try { if (controller) controller.abort(); } catch (e) {}
+      finish(reject, new Error("timeout"));
+    }, SYNC_TIMEOUT_MS);
+    let p;
+    try { p = fetch(fbUrl(path), opts); } catch (e) { finish(reject, e); return; }
+    Promise.resolve(p).then(res => {
+      if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "?"));
+      return res.text();
+    }).then(text => {
+      let out = null;
+      if (text !== null && text !== undefined && text !== "") {
+        try { out = JSON.parse(text); } catch (e) { out = null; }
+      }
+      finish(resolve, out);
+    }).catch(err => finish(reject, err));
+  });
+}
+
+async function runPool(items, worker, limit) {
+  let idx = 0;
+  const n = Math.max(1, Math.min(limit || 1, items.length));
+  const runners = [];
+  for (let i = 0; i < n; i++) {
+    runners.push((async () => {
+      while (idx < items.length) {
+        const item = items[idx++];
+        await worker(item);
+      }
+    })());
+  }
+  await Promise.all(runners);
+}
+
+// dirty 큐에 쌓인 로컬 변경을 서버로 올린다(200ms debounce 뒤 호출).
+function flushDirty() {
+  if (flushInFlight) return flushInFlight;
+  const p = doFlushDirty();
+  flushInFlight = p;
+  const clear = () => { if (flushInFlight === p) flushInFlight = null; };
+  p.then(clear, clear);
+  return p;
+}
+
+async function doFlushDirty() {
+  let ok = true;
+  try {
+    if (!Object.keys(getDirtyMap()).length) {
+      if (syncState === "saving") setSyncState(isOnline() ? "saved" : "offline");
+      return true;
+    }
+    if (!isOnline()) { setSyncState("offline"); return false; }
+    setSyncState("saving");
+    for (let round = 0; round < 6; round++) {
+      const d = getDirtyMap();
+      const entries = Object.keys(d).filter(isSyncKey).map(k => [k, d[k]]);
+      if (!entries.length) break;
+      let failed = false;
+      await runPool(entries, async (pair) => {
+        const key = pair[0], job = pair[1];
+        if (failed) return;
+        const cur = getDirtyMap()[key];
+        if (!cur || cur.ts !== job.ts) return; // 그 사이 더 새 변경이 들어오면 그쪽이 처리한다
+        try {
+          if (job.op === "put") {
+            const val = localStorage.getItem(key);
+            if (val === null) {
+              await fbRequest("DELETE", "meta/" + encodeURIComponent(key) + ".json");
+              await fbRequest("DELETE", "keys/" + encodeURIComponent(key) + ".json");
+              setMetaTs(key, 0);
+            } else {
+              await fbRequest("PUT", "keys/" + encodeURIComponent(key) + ".json", String(val));
+              await fbRequest("PUT", "meta/" + encodeURIComponent(key) + ".json", Number(job.ts));
+              setMetaTs(key, Number(job.ts));
+            }
+          } else {
+            await fbRequest("DELETE", "meta/" + encodeURIComponent(key) + ".json");
+            await fbRequest("DELETE", "keys/" + encodeURIComponent(key) + ".json");
+            setMetaTs(key, 0);
+          }
+          clearDirtyEntry(key, job.ts);
+        } catch (e) {
+          failed = true;
+        }
+      }, 4);
+      if (failed) { ok = false; break; }
+    }
+    if (ok && Object.keys(getDirtyMap()).length) {
+      // 그 사이 새 변경이 더 들어옴 — 연결 오류가 아니라 곧 이어서 올린다
+      setSyncState("saving");
+      return true;
+    }
+    if (ok) setSyncState("saved");
+    else setSyncState(isOnline() ? "error" : "offline");
+    return ok;
+  } catch (e) {
+    ok = false;
+    setSyncState(isOnline() ? "error" : "offline");
+    return false;
+  } finally {
+    if (ok && Object.keys(getDirtyMap()).length) scheduleFlush(60);
+  }
+}
+
+function normalizeServerValue(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "string") return v;
+  try { return JSON.stringify(v); } catch (e) { return String(v); }
+}
+
+// 앱 시작 때 받아 온 meta.json·keys.json을 로컬과 병합한다.
+//  - 로컬에만 있는 기존 기록: 서버로 업로드 목록에 넣음(손실 방지)
+//  - 서버에만 있는 키: 로컬로 내려받음(다른 기기 기록)
+//  - 양쪽에 있으면 시각이 더 새로운 쪽이 이김
+function mergeWithServer(serverMeta, serverKeys) {
+  const meta = getMetaMap();
+  const dirty = getDirtyMap();
+  const now = Date.now();
+  const all = new Set();
+  listLocalSyncKeys().forEach(k => all.add(k));
+  Object.keys(serverKeys || {}).forEach(k => all.add(k));
+  Object.keys(serverMeta || {}).forEach(k => all.add(k));
+  const uploads = [];
+  let changedLocal = false;
+
+  all.forEach(key => {
+    if (!isSyncKey(key)) return;       // 이 앱 전용 패턴만 — msp_* 등 다른 데이터는 절대 건드리지 않음
+    if (dirty[key]) return;            // 아직 못 올린 로컬 변경은 flush가 처리
+    const lRaw = localStorage.getItem(key);
+    const hasLocal = lRaw !== null;
+    const sRaw = normalizeServerValue((serverKeys || {})[key]);
+    const hasServer = sRaw !== null;
+    const sTs = Number((serverMeta || {})[key]) || 0;
+    const lTs = Number(meta[key]) || 0;
+
+    if (hasLocal && !hasServer) {
+      if (lTs > 0) {
+        // 예전에 동기화됐는데 서버에서 사라짐 → 다른 기기에서 초기화/삭제함
+        localStorage.removeItem(key);
+        delete meta[key];
+        changedLocal = true;
+      } else {
+        // 로컬에만 있던 기존 기록 → 서버로 올림
+        uploads.push([key, now]);
+      }
+      return;
+    }
+    if (!hasLocal && hasServer) {
+      localStorage.setItem(key, sRaw);
+      if (sTs > 0) meta[key] = sTs; else meta[key] = now;
+      changedLocal = true;
+      return;
+    }
+    if (hasLocal && hasServer) {
+      if (lRaw === sRaw) {
+        meta[key] = Math.max(lTs, sTs) || now;
+      } else if (lTs > sTs) {
+        uploads.push([key, lTs]);
+      } else if (sTs > lTs || lTs === 0) {
+        localStorage.setItem(key, sRaw);
+        meta[key] = sTs || now;
+        changedLocal = true;
+      } else {
+        uploads.push([key, now]);
+      }
+    }
+  });
+
+  writeStoreMap(SYNC_META_STORE, meta);
+  uploads.forEach(pair => { setMetaTs(pair[0], pair[1]); setDirtyEntry(pair[0], "put", pair[1]); });
+  return { uploads: uploads, changedLocal: changedLocal };
+}
+
+async function runSyncInit() {
+  if (syncInitRunning) return;
+  if (syncMerged) { pollServer(); return; }
+  syncInitRunning = true;
+  bindSyncEvents();
+  try {
+    if (!isOnline()) { setSyncState("offline"); return; }
+    setSyncState("saving");
+    if (Object.keys(getDirtyMap()).length) {
+      const ok = await flushDirty();
+      if (!ok) return;
+    }
+    const results = await Promise.all([
+      fbRequest("GET", "meta.json"),
+      fbRequest("GET", "keys.json")
+    ]);
+    const serverMeta = (results[0] && typeof results[0] === "object") ? results[0] : {};
+    const serverKeys = (results[1] && typeof results[1] === "object") ? results[1] : {};
+    const merged = mergeWithServer(serverMeta, serverKeys);
+    if (merged.changedLocal) render();
+    if (merged.uploads.length || Object.keys(getDirtyMap()).length) {
+      const ok = await flushDirty();
+      if (!ok) return;
+    }
+    syncMerged = true;
+    if (syncState !== "error" && syncState !== "offline") {
+      setSyncState(Object.keys(getDirtyMap()).length ? "saving" : "saved");
+    }
+  } catch (e) {
+    setSyncState(isOnline() ? "error" : "offline");
+  } finally {
+    syncInitRunning = false;
+  }
+}
+
+// 10초마다 meta.json을 확인해 바뀐 키만 받아 온다. (백그라운드 탭에서는 쉼)
+async function pollServer() {
+  if (pollBusy) return;
+  let hidden = false;
+  try { hidden = !!(typeof document !== "undefined" && document.hidden); } catch (e) {}
+  if (hidden) return;
+  if (!syncMerged) { runSyncInit(); return; }
+  if (!isOnline()) { setSyncState("offline"); return; }
+  if (Object.keys(getDirtyMap()).length) {
+    const flushed = await flushDirty();
+    if (!flushed) return;
+  }
+  pollBusy = true;
+  try {
+    const metaRes = await fbRequest("GET", "meta.json");
+    if (metaRes !== null && typeof metaRes !== "object") throw new Error("bad meta");
+    const serverMeta = (metaRes && typeof metaRes === "object") ? metaRes : {};
+    const localMeta = getMetaMap();
+    const dirty = getDirtyMap();
+    const changedKeys = [];
+    Object.keys(serverMeta).forEach(key => {
+      if (!isSyncKey(key) || dirty[key]) return;
+      const sTs = Number(serverMeta[key]) || 0;
+      const lTs = Number(localMeta[key]) || 0;
+      if (sTs > lTs) changedKeys.push([key, sTs]);
+    });
+    const removed = [];
+    Object.keys(localMeta).forEach(key => {
+      if (!isSyncKey(key) || dirty[key]) return;
+      if (!Object.prototype.hasOwnProperty.call(serverMeta, key)) removed.push(key);
+    });
+
+    let changed = false;
+    removed.forEach(key => {
+      if (localStorage.getItem(key) !== null) { localStorage.removeItem(key); changed = true; }
+    });
+    const applied = [];
+    for (const pair of changedKeys) {
+      const key = pair[0], sTs = pair[1];
+      if (getDirtyMap()[key]) continue; // 그 사이 이 기기에서 바뀜 — upload가 처리
+      const val = await fbRequest("GET", "keys/" + encodeURIComponent(key) + ".json");
+      const norm = normalizeServerValue(val);
+      if (norm === null) continue; // 그 사이 삭제됨 — 다음 폴링에서 정리
+      if (sTs <= (Number(getMetaMap()[key]) || 0)) continue; // 그 사이 더 새 변경이 생김
+      localStorage.setItem(key, norm);
+      applied.push([key, sTs]);
+      changed = true;
+    }
+    const freshMeta = getMetaMap();
+    removed.forEach(key => { delete freshMeta[key]; });
+    applied.forEach(pair => { if ((Number(freshMeta[pair[0]]) || 0) < pair[1]) freshMeta[pair[0]] = pair[1]; });
+    writeStoreMap(SYNC_META_STORE, freshMeta);
+    if (changed) render();
+    if (syncState !== "saving") setSyncState("saved");
+  } catch (e) {
+    setSyncState(isOnline() ? "error" : "offline");
+  } finally {
+    pollBusy = false;
+  }
+}
+
+function bindSyncEvents() {
+  if (syncEventsBound) return;
+  syncEventsBound = true;
+  try {
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) pollServer(); });
+    }
+  } catch (e) {}
+  try {
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("focus", () => { pollServer(); });
+      window.addEventListener("online", () => { setSyncState("saving"); runSyncInit(); });
+      window.addEventListener("offline", () => { setSyncState("offline"); });
+    }
+  } catch (e) {}
+  try {
+    if (typeof setInterval === "function") setInterval(() => { pollServer(); }, SYNC_POLL_MS);
+  } catch (e) {}
+}
 
 function getLitStatus(kidId, setId, qId) {
   const raw = getVal(kLit(kidId, setId, qId));
@@ -1747,7 +2221,9 @@ function showToast(msg) {
 
 function switchKid(next) {
   kid = next;
-  sessionStorage.setItem("js_kid", kid);
+  // 기기 설정(어느 아이패드인지) — localStorage에만 두고 Firebase 동기화에서는 제외
+  try { localStorage.setItem("js_kid", kid); } catch (e) {}
+  try { sessionStorage.removeItem("js_kid"); } catch (e) {}
   openSetId = null;
   sessionStorage.removeItem("js_set");
   shownHints = {};
@@ -2359,6 +2835,7 @@ function render() {
 }
 
 render();
+runSyncInit();
 </script>
 </body>
 </html>
